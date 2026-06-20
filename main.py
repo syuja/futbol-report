@@ -42,8 +42,8 @@ def build_search_queries() -> list[str]:
         f"World Cup 2026 injuries suspensions team news {date_range}",
         f"World Cup 2026 biggest matches upsets storylines this week {date_range}",
         # === Transfers + manager news (Serie A, La Liga, major clubs) ===
-        f"Serie A La Liga transfer news rumors confirmed {month_year}",
-        f"biggest football transfers confirmed {month_year}",
+        f"Serie A news transfers results Napoli Milan Inter Juventus {month_year}",
+        f"La Liga news transfers Real Madrid Barcelona Atletico {month_year}",
         f"biggest manager sacked appointed coaching change major clubs {month_year}",
         # === PARKED until World Cup ends — uncomment to restore ===
         # f"Serie A fixtures {date_range} schedule kickoff times",
@@ -186,7 +186,7 @@ def run_pipeline() -> str:
     """The actual work: search, generate, save. Returns the run timestamp."""
     timestamp = datetime.now(ZoneInfo("America/New_York")).strftime("%Y%m%d_%H%M%S")
     models = [
-        "anthropic/claude-sonnet-4.5",
+        "anthropic/claude-sonnet-4.6",
         "moonshotai/kimi-k2.6",
         "qwen/qwen3.6-flash",
         "google/gemma-4-31b-it",
@@ -208,7 +208,7 @@ def run_pipeline() -> str:
 
     if reports:
             save_run_to_redis(timestamp, reports)
-            primary_model = "anthropic/claude-sonnet-4.5"
+            primary_model = "anthropic/claude-sonnet-4.6"
             if primary_model in reports:
                 send_to_telegram(timestamp, reports[primary_model])
 

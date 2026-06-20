@@ -166,7 +166,7 @@ The old cron + tmux + Claude Code session on harlie is shut down. The cloud pipe
 
 | Model | Slug | Notes |
 |---|---|---|
-| Claude Sonnet 4.5 | `anthropic/claude-sonnet-4.5` | Baseline |
+| Claude Sonnet 4.6 | `anthropic/claude-sonnet-4.6` | Baseline |
 | Kimi K2.6 | `moonshotai/kimi-k2.6` | Chinese open-weight MoE |
 | Qwen 3.6 Flash | `qwen/qwen3.6-flash` | Small, fast, cheap |
 | Gemma 4 31B IT | `google/gemma-4-31b-it` | Google open-weight, dense; cheapest |
