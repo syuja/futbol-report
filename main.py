@@ -2,6 +2,7 @@ import redis
 
 import os
 import sys
+import re
 import json
 import requests
 from pathlib import Path
@@ -72,12 +73,52 @@ def _brave_request(query: str, count: int = 10) -> dict:
     return resp.json()
 
 
-def brave_search(query: str, count: int = 10) -> str:
-    """Call Brave Search API, return concatenated snippets."""
-    results = _brave_request(query, count).get("web", {}).get("results", [])
-    return "\n".join(
-        f"- {r.get('title', '')}: {r.get('description', '')}" for r in results
-    )
+def _strip_html(text: str) -> str:
+    """Remove HTML tags (Brave embeds <strong> etc. in descriptions/answers)."""
+    return re.sub(r"<[^>]+>", "", text or "")
+
+
+def _format_result(r: dict, snippet_cap: int | None = 3) -> str:
+    """One web result -> a compact, source-attributed block.
+
+    snippet_cap caps extra_snippets; pass None to keep them all (the dated
+    fixtures schedule is exactly what gets clipped at 3).
+    """
+    age = r.get("age", "")
+    when = f" ({age})" if age else ""
+    block = f"- {_strip_html(r.get('title', ''))}{when}: {_strip_html(r.get('description', ''))}"
+    snippets = r.get("extra_snippets", [])
+    if snippet_cap is not None:
+        snippets = snippets[:snippet_cap]
+    for snip in snippets:
+        block += f"\n    • {_strip_html(snip)}"
+    if url := r.get("url"):
+        block += f"\n    [source: {url}]"
+    return block
+
+
+def brave_search(query: str, count: int = 10, snippet_cap: int | None = 3) -> str:
+    """Call Brave Search API, return concatenated, source-attributed context.
+
+    Includes web results (with recency, source URL, and extra snippets) plus any
+    FAQ-style Q&A Brave assembled. News/videos/etc. are intentionally skipped.
+    """
+    data = _brave_request(query, count)
+    sections: list[str] = []
+
+    if web := data.get("web", {}).get("results", []):
+        sections.append(
+            "WEB RESULTS:\n" + "\n".join(_format_result(r, snippet_cap) for r in web)
+        )
+
+    if faq := data.get("faq", {}).get("results", []):
+        qa = "\n".join(
+            f"- Q: {_strip_html(f.get('question', ''))}\n  A: {_strip_html(f.get('answer', ''))}"
+            for f in faq
+        )
+        sections.append("FAQ:\n" + qa)
+
+    return "\n\n".join(sections)
 
 
 def debug_search() -> None:
@@ -95,9 +136,16 @@ def gather_context() -> str:
     """Run all searches, return combined context string."""
     sections = []
     for query in build_search_queries():
-        result = brave_search(query)
-        sections.append(f"## Search: {query}\n{result}")
-    return "\n\n".join(sections)
+        # The fixtures/schedule query carries the dated rows that get clipped at
+        # 3 snippets — let it through uncapped; cap the rest to control tokens.
+        cap = None if "fixtures" in query.lower() else 3
+        result = brave_search(query, snippet_cap=cap)
+        section = f"## Search: {query}\n{result}"
+        print(f"  context +{len(section):>6} chars  (~{len(section) // 4:>5} tok)  {query[:48]}")
+        sections.append(section)
+    combined = "\n\n".join(sections)
+    print(f"Total context: {len(combined)} chars (~{len(combined) // 4} tokens)")
+    return combined
 
 
 def load_system_prompt() -> str:
