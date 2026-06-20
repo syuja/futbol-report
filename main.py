@@ -1,6 +1,7 @@
 import redis
 
 import os
+import sys
 import json
 import requests
 from pathlib import Path
@@ -59,8 +60,8 @@ def build_search_queries() -> list[str]:
     ]
 
 
-def brave_search(query: str, count: int = 10) -> str:
-    """Call Brave Search API, return concatenated snippets."""
+def _brave_request(query: str, count: int = 10) -> dict:
+    """Call Brave Search API, return the full parsed JSON response."""
     resp = requests.get(
         "https://api.search.brave.com/res/v1/web/search",
         headers={"X-Subscription-Token": BRAVE_API_KEY, "Accept": "application/json"},
@@ -68,10 +69,26 @@ def brave_search(query: str, count: int = 10) -> str:
         timeout=15,
     )
     resp.raise_for_status()
-    results = resp.json().get("web", {}).get("results", [])
+    return resp.json()
+
+
+def brave_search(query: str, count: int = 10) -> str:
+    """Call Brave Search API, return concatenated snippets."""
+    results = _brave_request(query, count).get("web", {}).get("results", [])
     return "\n".join(
         f"- {r.get('title', '')}: {r.get('description', '')}" for r in results
     )
+
+
+def debug_search() -> None:
+    """Run every search query and print the full raw Brave JSON. No LLM/Redis/Telegram."""
+    queries = build_search_queries()
+    for i, query in enumerate(queries, 1):
+        print(f"\n{'=' * 80}\n[{i}/{len(queries)}] QUERY: {query}\n{'=' * 80}")
+        try:
+            print(json.dumps(_brave_request(query), indent=2, ensure_ascii=False))
+        except Exception as e:
+            print(f"FAILED: {e}")
 
 
 def gather_context() -> str:
@@ -224,6 +241,9 @@ def handler(event, context):
 
 def main():
     """Local entry point — for `uv run main.py` on your laptop."""
+    if "--debug-search" in sys.argv:
+        debug_search()
+        return
     run_pipeline()
 
 

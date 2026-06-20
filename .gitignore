@@ -4,3 +4,6 @@ logs/
 .DS_Store
 build/
 lambda.zip
+__pycache__/
+brave_*.txt
+response.json
