@@ -32,21 +32,30 @@ def build_search_queries() -> list[str]:
     week_end = today + timedelta(days=7)
     date_range = f"{today.strftime('%B %-d')} to {week_end.strftime('%B %-d %Y')}"
     month_year = today.strftime("%B %Y")
-
     return [
-        f"Serie A fixtures {date_range} schedule kickoff times",
-        f"Serie A current matchday fixtures all games Saturday Sunday {month_year}",
-        f"Serie A standings {month_year} points relegation Champions League qualification",
-        f"Serie A results past weekend {month_year}",
-        f"Serie A transfer news rumors {month_year}",
+        # === WORLD CUP 2026 (active tournament — primary focus) ===
+        f"FIFA World Cup 2026 fixtures today tomorrow {date_range} kickoff times",
+        f"World Cup 2026 results scores yesterday {month_year}",
+        f"World Cup 2026 group standings tables qualification {month_year}",
+        f"World Cup 2026 knockout round bracket schedule {month_year}",
+        f"World Cup 2026 top performers goals standout players {month_year}",
+        f"World Cup 2026 injuries suspensions team news {date_range}",
+        f"World Cup 2026 biggest matches upsets storylines this week {date_range}",
+        # === Transfers + manager news (Serie A, La Liga, major clubs) ===
+        f"Serie A La Liga transfer news rumors confirmed {month_year}",
         f"biggest football transfers confirmed {month_year}",
-        f"Serie A manager sacked appointed coaching change {month_year}",
-        f"football manager changes news {month_year}",
-        f"Champions League fixtures {date_range}",
-        f"Champions League final 2026 schedule preview",
-        f"FIFA World Cup 2026 schedule fixtures United States Mexico Canada",
-        f"World Cup 2026 group draw teams matches",
-        f"biggest soccer matches this week {date_range}",
+        f"biggest manager sacked appointed coaching change major clubs {month_year}",
+        # === PARKED until World Cup ends — uncomment to restore ===
+        # f"Serie A fixtures {date_range} schedule kickoff times",
+        # f"Serie A current matchday fixtures all games Saturday Sunday {month_year}",
+        # f"Serie A standings {month_year} points relegation Champions League qualification",
+        # f"Serie A results past weekend {month_year}",
+        # f"football manager changes news {month_year}",
+        # f"Champions League fixtures {date_range}",
+        # f"Champions League final 2026 schedule preview",
+        # f"FIFA World Cup 2026 schedule fixtures United States Mexico Canada",
+        # f"World Cup 2026 group draw teams matches",
+        # f"biggest soccer matches this week {date_range}",
     ]
 
 
