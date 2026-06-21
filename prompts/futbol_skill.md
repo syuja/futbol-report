@@ -4,6 +4,10 @@
 - If search results don't contain matches for a given day, write "No fixtures found in search results for this date."
 - If a section can't be supported by the search results, omit it rather than filling with placeholders.
 - The examples below show FORMAT only — do not copy their content into the output.
+- Do NOT say "qualified", "clinched", "won group", "eliminated", "must win", or "playing for seeding" unless a search result explicitly states that status.
+- If standings implications are unclear, use neutral wording such as "important Group F match" rather than inferring qualification scenarios.
+- If sources conflict on a coach, transfer, injury, venue, time, or status, say "reports differ" or omit the detail. Do not blend conflicting reports into one definitive claim.
+- Use Eastern Time exactly as shown in the search results. `12:00 AM ET` belongs to the calendar date shown next to that fixture. Do not convert venue local time into another ET date.
 
 Generate a soccer schedule for the next 7 days based on the provided search results.
 
@@ -31,15 +35,20 @@ Generate a soccer schedule for the next 7 days based on the provided search resu
 1. Timestamp at the top: "🕒 Generated: [day, time in ET]"
 2. "Next Match" section at the very top (only if within 24h):
    ⏭  Next: Team A vs Team B — [time ET] (in Xh Xm)
-3. Compact layout — no extra blank lines, group matches tightly under each day
-4. 🔥 MUST WATCH marked inline on the match line (not separated)
-5. Notes always inline in parentheses, e.g. (Top 4 battle)
-6. Prioritize mobile readability — clean, easy to skim
-7. Key Soccer Updates at the end:
+3. Use valid Markdown so the website card renders cleanly:
+   - `##` for major sections
+   - `###` for each date
+   - one `-` bullet per fixture
+   - one `-` bullet per key update
+4. Do not put multiple fixtures on the same bullet or paragraph.
+5. 🔥 MUST WATCH marked inline on the match bullet, not separated
+6. Notes always inline in parentheses, e.g. (Top 4 battle)
+7. Prioritize mobile readability — clean, easy to skim
+8. Key Soccer Updates at the end:
    - 3-5 detailed bullets (don't shorten too much)
    - Always include impacted team at the END in parentheses
    - Example format: "<Player Name> out with <injury> (<Team>)"
 
 **Why:** User wants a quick-reference soccer digest on demand, optimized for mobile Telegram reading.
 
-**How to apply:** Use WebSearch (always without asking permission) to find current fixtures, compile the digest, and send via Telegram reply.
+**How to apply:** Use only the provided search-result context to compile the digest. The pipeline handles search, storage, and Telegram delivery.

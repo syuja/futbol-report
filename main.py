@@ -1,5 +1,6 @@
 import redis
 
+import html
 import os
 import sys
 import re
@@ -26,6 +27,8 @@ BASE_DIR = Path(__file__).parent
 # How many run timestamps to keep in runs:index. Older entries beyond this
 # cap are trimmed after each new run is saved.
 MAX_RUNS_IN_INDEX = 50
+ANSI_ESCAPE_RE = re.compile(r"\x1B(?:[@-Z\\-_]|\[[0-?]*[ -/]*[@-~])")
+CONTROL_CHAR_RE = re.compile(r"[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]")
 
 
 def build_search_queries() -> list[str]:
@@ -74,8 +77,14 @@ def _brave_request(query: str, count: int = 10) -> dict:
 
 
 def _strip_html(text: str) -> str:
-    """Remove HTML tags (Brave embeds <strong> etc. in descriptions/answers)."""
-    return re.sub(r"<[^>]+>", "", text or "")
+    """Remove HTML tags/entities Brave embeds in descriptions and answers."""
+    return html.unescape(re.sub(r"<[^>]+>", "", text or ""))
+
+
+def _clean_model_output(text: str | None) -> str:
+    """Remove terminal/control sequences before storing or sending reports."""
+    without_ansi = ANSI_ESCAPE_RE.sub("", text or "")
+    return CONTROL_CHAR_RE.sub("", without_ansi)
 
 
 def _format_result(r: dict, snippet_cap: int | None = 3) -> str:
@@ -170,7 +179,7 @@ def generate_report(system_prompt: str, context: str, model: str) -> str:
             {"role": "user", "content": user_message},
         ],
     )
-    return response.choices[0].message.content
+    return _clean_model_output(response.choices[0].message.content)
 
 
 def _prune_stale_index_entries(r: redis.Redis) -> None:
