@@ -40,6 +40,8 @@ Generate a soccer schedule for the next 7 days based on the provided search resu
    - `###` for each date
    - one `-` bullet per fixture
    - one `-` bullet per key update
+   - Separate the timestamp line, the `⏭ Next:` line, and every `##`/`###` block
+     with a blank line — single newlines collapse when rendered as Markdown.
 4. Do not put multiple fixtures on the same bullet or paragraph.
 5. 🔥 MUST WATCH marked inline on the match bullet, not separated
 6. Notes always inline in parentheses, e.g. (Top 4 battle)
@@ -52,3 +54,24 @@ Generate a soccer schedule for the next 7 days based on the provided search resu
 **Why:** User wants a quick-reference soccer digest on demand, optimized for mobile Telegram reading.
 
 **How to apply:** Use only the provided search-result context to compile the digest. The pipeline handles search, storage, and Telegram delivery.
+
+---
+
+**Example (FORMAT ONLY — never copy this content, only the structure):**
+
+🕒 Generated: Sat, Jun 20 at 6:00 PM ET
+
+⏭ Next: Team A vs Team B — 8:00 PM ET (in 2h 0m)
+
+## FIFA World Cup 2026 — Group Stage
+
+### Sat, Jun 20
+- Team A 2–1 Team B — Final, Group F (scorers 12', 45'; 70')
+- Team C vs Team D — 8:00 PM ET, Stadium, City 🔥 MUST WATCH
+
+### Sun, Jun 21
+- Team E vs Team F — 12:00 AM ET, Stadium, City
+
+## Key Soccer Updates
+- <Player> out with <injury> (<Team>)
+- <Manager> appointed head coach (<Team>)

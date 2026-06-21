@@ -87,6 +87,42 @@ def _clean_model_output(text: str | None) -> str:
     return CONTROL_CHAR_RE.sub("", without_ansi)
 
 
+def _dump_raw_failure(model: str, raw) -> str:
+    """Dump a raw OpenRouter response to logs/ for diagnosis. Returns the path."""
+    out_dir = BASE_DIR / "logs" / "raw_failures"
+    os.makedirs(out_dir, exist_ok=True)
+    timestamp = datetime.now(ZoneInfo("America/New_York")).strftime("%Y%m%d_%H%M%S")
+    safe_model = re.sub(r"[/.]", "_", model)
+    path = out_dir / f"{safe_model}_{timestamp}.txt"
+
+    # with_raw_response defers parsing, so the body text is still available even
+    # when .parse() chokes on a truncated/invalid payload. Accessor names vary
+    # across openai SDK versions — try the common ones.
+    status = getattr(raw, "status_code", None)
+    headers = dict(getattr(raw, "headers", {}) or {})
+    body = ""
+    for attr in ("text", "content"):
+        try:
+            val = getattr(raw, attr)
+            body = val.decode("utf-8", "replace") if isinstance(val, bytes) else val
+            if body:
+                break
+        except Exception:
+            continue
+    if not body:
+        try:
+            body = raw.http_response.text
+        except Exception:
+            body = "<could not read raw body>"
+
+    with open(path, "w", encoding="utf-8") as f:
+        f.write(f"model: {model}\nstatus: {status}\n")
+        f.write(f"headers: {json.dumps(headers, default=str, indent=2)}\n\n")
+        f.write("=== raw body ===\n")
+        f.write(body)
+    return str(path)
+
+
 def _format_result(r: dict, snippet_cap: int | None = 3) -> str:
     """One web result -> a compact, source-attributed block.
 
@@ -172,13 +208,19 @@ def generate_report(system_prompt: str, context: str, model: str) -> str:
         f"Web search results:\n\n{context}\n\n"
         f"Generate the soccer digest now."
     )
-    response = client.chat.completions.create(
+    raw = client.chat.completions.with_raw_response.create(
         model=model,
         messages=[
             {"role": "system", "content": system_prompt},
             {"role": "user", "content": user_message},
         ],
     )
+    try:
+        response = raw.parse()
+    except Exception:
+        dump_path = _dump_raw_failure(model, raw)
+        print(f"Raw response dump written to {dump_path}")
+        raise
     return _clean_model_output(response.choices[0].message.content)
 
 
