@@ -193,6 +193,76 @@ def gather_context() -> str:
     return combined
 
 
+def _pretty_group(match: dict) -> str:
+    """Human label for a match: 'Group E', else prettified stage ('Round Of 16')."""
+    group = match.get("group")
+    if group:
+        return group.replace("_", " ").title()
+    stage = match.get("stage") or ""
+    return stage.replace("_", " ").title()
+
+
+def fetch_fixtures(days: int = 7) -> str:
+    """Fetch the authoritative WC fixture list (ET-formatted) from football-data.org.
+
+    Returns a clearly-labeled dated block, or "" if unavailable (graceful fallback to
+    search-only — non-breaking).
+    """
+    key = os.environ.get("FOOTBALL_DATA_API_KEY")
+    if not key:
+        print("FOOTBALL_DATA_API_KEY not set; skipping fixtures (search-only)")
+        return ""
+
+    et = ZoneInfo("America/New_York")
+    today = datetime.now(et).date()
+    try:
+        resp = requests.get(
+            "https://api.football-data.org/v4/competitions/WC/matches",
+            headers={"X-Auth-Token": key},
+            params={
+                "dateFrom": (today - timedelta(days=1)).isoformat(),
+                "dateTo": (today + timedelta(days=days)).isoformat(),
+            },
+            timeout=15,
+        )
+        resp.raise_for_status()
+        matches = resp.json().get("matches", [])
+    except Exception as e:
+        print(f"Fixture API failed, falling back to search-only: {e}")
+        return ""
+
+    rows = []
+    for m in matches:
+        dt = datetime.fromisoformat(m["utcDate"].replace("Z", "+00:00")).astimezone(et)
+        home = (m.get("homeTeam") or {}).get("name") or "TBD"
+        away = (m.get("awayTeam") or {}).get("name") or "TBD"
+        label = _pretty_group(m)
+        if m.get("status") == "FINISHED":
+            ft = (m.get("score") or {}).get("fullTime") or {}
+            matchup = f"{home} {ft.get('home', '?')}–{ft.get('away', '?')} {away}"
+            suffix = f" ({label}, FINAL)" if label else " (FINAL)"
+        else:
+            matchup = f"{home} vs {away}"
+            suffix = f" ({label})" if label else ""
+        rows.append((dt, f"- {dt.strftime('%-I:%M %p')} ET — {matchup}{suffix}"))
+
+    if not rows:
+        print("Fixture API returned no matches in window; search-only")
+        return ""
+
+    rows.sort(key=lambda r: r[0])
+    lines, cur_date = [], None
+    for dt, line in rows:
+        d = dt.strftime("%a, %b %-d")
+        if d != cur_date:
+            lines.append(f"### {d}")
+            cur_date = d
+        lines.append(line)
+    block = "\n".join(lines)
+    print(f"Fixtures: {len(rows)} matches over {days + 1} days ({len(block)} chars)")
+    return block
+
+
 def load_system_prompt() -> str:
     return (BASE_DIR / "prompts" / "futbol_skill.md").read_text()
 
@@ -310,13 +380,20 @@ def run_pipeline() -> str:
 
     print("Gathering web context...")
     context = gather_context()
+    schedule = fetch_fixtures()
+    combined = (
+        "# OFFICIAL FIXTURE SCHEDULE (authoritative — exact ET dates/times/matchups)\n"
+        f"{schedule}\n\n"
+        "# WEB SEARCH CONTEXT (news/color only — NOT for fixture dates/times)\n"
+        f"{context}"
+    ) if schedule else context
     system_prompt = load_system_prompt()
 
     reports = {}
     for model in models:
         print(f"Generating report with {model}...")
         try:
-            report = generate_report(system_prompt, context, model)
+            report = generate_report(system_prompt, combined, model)
             reports[model] = report
         except Exception as e:
             print(f"FAILED for {model}: {e}")

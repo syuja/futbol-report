@@ -8,6 +8,8 @@
 - If standings implications are unclear, use neutral wording such as "important Group F match" rather than inferring qualification scenarios.
 - If sources conflict on a coach, transfer, injury, venue, time, or status, say "reports differ" or omit the detail. Do not blend conflicting reports into one definitive claim.
 - Use Eastern Time exactly as shown in the search results. `12:00 AM ET` belongs to the calendar date shown next to that fixture. Do not convert venue local time into another ET date.
+- If an **OFFICIAL FIXTURE SCHEDULE** section is present, it is authoritative for ALL fixtures — use its exact ET dates, kickoff times, matchups, and final scores verbatim. Never move a match to a different day, never infer or convert times, and never list a fixture that isn't in it. Use the WEB SEARCH CONTEXT only for results commentary, injuries, transfers, managerial changes, and storylines.
+- If no OFFICIAL FIXTURE SCHEDULE is provided, fall back to the search results as today, keeping the existing date/time caution.
 
 Generate a soccer schedule for the next 7 days based on the provided search results.
 
