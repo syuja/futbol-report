@@ -80,6 +80,9 @@ def _strip_html(text: str) -> str:
     """Remove HTML tags/entities Brave embeds in descriptions and answers."""
     return html.unescape(re.sub(r"<[^>]+>", "", text or ""))
 
+def _utf16_len(s: str) -> int:
+    """Length in UTF-16 code units — what Telegram actually counts against 4096."""
+    return len(s.encode("utf-16-le")) // 2
 
 def _clean_model_output(text: str | None) -> str:
     """Remove terminal/control sequences before storing or sending reports."""
@@ -345,14 +348,17 @@ def send_to_telegram(timestamp: str, report: str) -> None:
 
     site_url = f"https://samiryuja.dev/projects/futbol-report?run={timestamp}"
     header = f"⚽ New Futbol Report\nCompare all four models: {site_url}\n\n"
+    footer = f"\n\n…(truncated — full report: {site_url})"
 
-    # Telegram's per-message limit is 4096 characters.
-    # Reserve room for the header and a truncation footer.
-    max_body = 4096 - len(header) - 80
+    # Telegram's per-message limit is 4096 UTF-16 code units (emoji/em-dashes
+    # count as 2). Budget header + footer in UTF-16 so a truncated message
+    # can't overflow. 20 units of slack for safety.
+    max_body = 4096 - _utf16_len(header) - _utf16_len(footer) - 20
     body = report
-    if len(body) > max_body:
-        body = body[:max_body].rstrip() + f"\n\n…(truncated — full report: {site_url})"
-
+    if _utf16_len(body) > max_body:
+        while _utf16_len(body) > max_body:
+            body = body[:-30]
+        body = body.rstrip() + footer
     try:
         resp = requests.post(
             f"https://api.telegram.org/bot{token}/sendMessage",
