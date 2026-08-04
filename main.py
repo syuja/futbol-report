@@ -13,6 +13,7 @@ from openai import OpenAI
 
 try:
     from dotenv import load_dotenv
+
     load_dotenv()
 except ImportError:
     pass  # dotenv not needed on Lambda — env vars are set directly
@@ -38,29 +39,33 @@ def build_search_queries() -> list[str]:
     date_range = f"{today.strftime('%B %-d')} to {week_end.strftime('%B %-d %Y')}"
     month_year = today.strftime("%B %Y")
     return [
-        # === WORLD CUP 2026 (active tournament — primary focus) ===
-        f"FIFA World Cup 2026 fixtures today tomorrow {date_range} kickoff times",
-        f"World Cup 2026 results scores yesterday {month_year}",
-        f"World Cup 2026 group standings tables qualification {month_year}",
-        f"World Cup 2026 knockout round bracket schedule {month_year}",
-        f"World Cup 2026 top performers goals standout players {month_year}",
-        f"World Cup 2026 injuries suspensions team news {date_range}",
-        f"World Cup 2026 biggest matches upsets storylines this week {date_range}",
+        # === WORLD CUP 2026 (concluded — parked) ===
+        # f"FIFA World Cup 2026 fixtures today tomorrow {date_range} kickoff times",
+        # f"World Cup 2026 results scores yesterday {month_year}",
+        # f"World Cup 2026 group standings tables qualification {month_year}",
+        # f"World Cup 2026 knockout round bracket schedule {month_year}",
+        # f"World Cup 2026 top performers goals standout players {month_year}",
+        # f"World Cup 2026 injuries suspensions team news {date_range}",
+        # f"World Cup 2026 biggest matches upsets storylines this week {date_range}",
+        # f"FIFA World Cup 2026 schedule fixtures United States Mexico Canada",
+        # f"World Cup 2026 group draw teams matches",
         # === Transfers + manager news (Serie A, La Liga, major clubs) ===
         f"Serie A news transfers results Napoli Milan Inter Juventus {month_year}",
         f"La Liga news transfers Real Madrid Barcelona Atletico {month_year}",
         f"biggest manager sacked appointed coaching change major clubs {month_year}",
-        # === PARKED until World Cup ends — uncomment to restore ===
-        # f"Serie A fixtures {date_range} schedule kickoff times",
-        # f"Serie A current matchday fixtures all games Saturday Sunday {month_year}",
-        # f"Serie A standings {month_year} points relegation Champions League qualification",
-        # f"Serie A results past weekend {month_year}",
-        # f"football manager changes news {month_year}",
-        # f"Champions League fixtures {date_range}",
-        # f"Champions League final 2026 schedule preview",
-        # f"FIFA World Cup 2026 schedule fixtures United States Mexico Canada",
-        # f"World Cup 2026 group draw teams matches",
-        # f"biggest soccer matches this week {date_range}",
+        # === Serie A / Champions League (restored post-WC) ===
+        f"Serie A fixtures {date_range} schedule kickoff times",
+        f"Serie A current matchday fixtures all games Saturday Sunday {month_year}",
+        f"Serie A standings {month_year} points relegation Champions League qualification",
+        f"Serie A results past weekend {month_year}",
+        f"football manager changes news {month_year}",
+        f"Champions League fixtures {date_range}",
+        f"Champions League final 2026 schedule preview",
+        f"biggest soccer matches this week {date_range}",
+        # === Post-World Cup transfer window (breakout players + big names) ===
+        f"World Cup 2026 breakout players summer transfers where moving {month_year}",
+        f"biggest summer transfers completed rumors {month_year}",
+        f"World Cup standout players transfer interest clubs chasing {month_year}",
     ]
 
 
@@ -80,9 +85,11 @@ def _strip_html(text: str) -> str:
     """Remove HTML tags/entities Brave embeds in descriptions and answers."""
     return html.unescape(re.sub(r"<[^>]+>", "", text or ""))
 
+
 def _utf16_len(s: str) -> int:
     """Length in UTF-16 code units — what Telegram actually counts against 4096."""
     return len(s.encode("utf-16-le")) // 2
+
 
 def _clean_model_output(text: str | None) -> str:
     """Remove terminal/control sequences before storing or sending reports."""
@@ -189,7 +196,9 @@ def gather_context() -> str:
         cap = None if "fixtures" in query.lower() else 3
         result = brave_search(query, snippet_cap=cap)
         section = f"## Search: {query}\n{result}"
-        print(f"  context +{len(section):>6} chars  (~{len(section) // 4:>5} tok)  {query[:48]}")
+        print(
+            f"  context +{len(section):>6} chars  (~{len(section) // 4:>5} tok)  {query[:48]}"
+        )
         sections.append(section)
     combined = "\n\n".join(sections)
     print(f"Total context: {len(combined)} chars (~{len(combined) // 4} tokens)")
@@ -275,7 +284,9 @@ def generate_report(system_prompt: str, context: str, model: str) -> str:
         base_url="https://openrouter.ai/api/v1",
         api_key=OPENROUTER_API_KEY,
     )
-    now_et = datetime.now(ZoneInfo("America/New_York")).strftime("%A, %b %d at %-I:%M %p ET")
+    now_et = datetime.now(ZoneInfo("America/New_York")).strftime(
+        "%A, %b %d at %-I:%M %p ET"
+    )
     user_message = (
         f"Current time: {now_et}\n\n"
         f"Web search results:\n\n{context}\n\n"
@@ -334,7 +345,8 @@ def save_run_to_redis(timestamp: str, reports: dict[str, str]) -> None:
     _prune_stale_index_entries(r)
     r.ltrim("runs:index", 0, MAX_RUNS_IN_INDEX - 1)
     print(f"Saved run {timestamp} to Redis")
-    
+
+
 def send_to_telegram(timestamp: str, report: str) -> None:
     """Send the primary report to Telegram with a link to the site.
 
@@ -374,6 +386,7 @@ def send_to_telegram(timestamp: str, report: str) -> None:
     except Exception as e:
         print(f"Telegram send failed: {e}")
 
+
 def run_pipeline() -> str:
     """The actual work: search, generate, save. Returns the run timestamp."""
     timestamp = datetime.now(ZoneInfo("America/New_York")).strftime("%Y%m%d_%H%M%S")
@@ -388,11 +401,15 @@ def run_pipeline() -> str:
     context = gather_context()
     schedule = fetch_fixtures()
     combined = (
-        "# OFFICIAL FIXTURE SCHEDULE (authoritative — exact ET dates/times/matchups)\n"
-        f"{schedule}\n\n"
-        "# WEB SEARCH CONTEXT (news/color only — NOT for fixture dates/times)\n"
-        f"{context}"
-    ) if schedule else context
+        (
+            "# OFFICIAL FIXTURE SCHEDULE (authoritative — exact ET dates/times/matchups)\n"
+            f"{schedule}\n\n"
+            "# WEB SEARCH CONTEXT (news/color only — NOT for fixture dates/times)\n"
+            f"{context}"
+        )
+        if schedule
+        else context
+    )
     system_prompt = load_system_prompt()
 
     reports = {}
@@ -406,10 +423,10 @@ def run_pipeline() -> str:
             continue
 
     if reports:
-            save_run_to_redis(timestamp, reports)
-            primary_model = "anthropic/claude-sonnet-4.6"
-            if primary_model in reports:
-                send_to_telegram(timestamp, reports[primary_model])
+        save_run_to_redis(timestamp, reports)
+        primary_model = "anthropic/claude-sonnet-4.6"
+        if primary_model in reports:
+            send_to_telegram(timestamp, reports[primary_model])
 
     print(f"All done. Reports for timestamp {timestamp}")
     return timestamp
