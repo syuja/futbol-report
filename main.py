@@ -71,27 +71,23 @@ CONTROL_CHAR_RE = re.compile(r"[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]")
 
 
 def build_search_queries() -> list[str]:
-    """Build queries covering near-term fixtures across active competitions."""
+    """Build news queries (fixtures and standings come from football-data.org)."""
     today = datetime.now(ZoneInfo("America/New_York")).date()
-    week_end = today + timedelta(days=7)
-    date_range = f"{today.strftime('%B %-d')} to {week_end.strftime('%B %-d %Y')}"
     month_year = today.strftime("%B %Y")
     return [
-        # === Transfers + manager news (Serie A, La Liga, major clubs) ===
-        f"Serie A news transfers results Napoli Milan Inter Juventus {month_year}",
-        f"La Liga news transfers Real Madrid Barcelona Atletico {month_year}",
-        f"biggest manager sacked appointed coaching change major clubs {month_year}",
-        # === Serie A / Champions League (restored post-WC) ===
-        f"Serie A fixtures {date_range} schedule kickoff times",
-        f"Serie A current matchday fixtures all games Saturday Sunday {month_year}",
-        f"Serie A standings {month_year} points relegation Champions League qualification",
-        f"Serie A results past weekend {month_year}",
-        f"football manager changes news {month_year}",
-        f"Champions League fixtures {date_range}",
-        f"Champions League current matchday fixtures kickoff times {date_range}",
-        f"biggest soccer matches this week {date_range}",
-        # === Transfer window ===
+        # === Followed teams (combined per league) ===
+        f"Manchester City Liverpool Arsenal news injuries team news {month_year}",
+        f"Roma Como Napoli Lazio news injuries team news {month_year}",
+        f"Real Madrid Atletico Madrid Barcelona news injuries team news {month_year}",
+        # === Other clubs / league storylines ===
+        f"Inter Milan form results news {month_year}",
+        f"La Liga news storylines results transfers {month_year}",
+        f"Serie A news storylines Milan Juventus results {month_year}",
+        f"Premier League news storylines results {month_year}",
+        f"Champions League news storylines {month_year}",
+        # === Transfer window + managers ===
         f"January transfer window {today.year + (1 if today.month > 6 else 0)} biggest rumors targets deals {month_year}",
+        f"biggest manager sacked appointed coaching change major clubs {month_year}",
     ]
 
 
@@ -231,11 +227,41 @@ def gather_context() -> str:
     return combined
 
 
+# football-data.org competitions we pull fixtures for (display order).
 FIXTURE_COMPETITIONS = [
     ("PL", "Premier League"),
     ("SA", "Serie A"),
+    ("PD", "La Liga"),
     ("CL", "Champions League"),
 ]
+COMP_NAMES = dict(FIXTURE_COMPETITIONS)
+STANDINGS_COMPETITIONS = ["PL", "SA"]
+
+# Followed teams, by football-data.org team ID (names in comments).
+FOLLOWED_TEAMS: dict[str, list[int]] = {
+    "PL": [
+        65,  # Manchester City
+        64,  # Liverpool
+        57,  # Arsenal
+    ],
+    "SA": [  # priority order
+        100,  # Roma
+        7397,  # Como
+        113,  # Napoli
+        110,  # Lazio
+    ],
+    "PD": [
+        86,  # Real Madrid
+        78,  # Atlético Madrid
+        81,  # Barcelona
+    ],
+}
+ALL_FOLLOWED_IDS = {tid for ids in FOLLOWED_TEAMS.values() for tid in ids}
+TOP_N_CLASH = 4  # "both teams currently top 4" for the Top-4 clash tag
+STANDINGS_TOP_N = 5
+
+TAG_YOURS, TAG_TOP4, TAG_KO = "Your team", "Top-4 clash", "Knockout"
+
 _FINISHED = {"FINISHED", "AWARDED"}
 _LIVE = {"IN_PLAY", "PAUSED"}
 _OFF = {"POSTPONED", "SUSPENDED", "CANCELLED"}
@@ -248,6 +274,10 @@ def _team_name(team: dict | None) -> str:
     return team.get("shortName") or team.get("name") or "TBD"
 
 
+def _team_id(team: dict | None) -> int | None:
+    return (team or {}).get("id")
+
+
 def _match_label(m: dict) -> str:
     """'Matchday 13' for league play, else the prettified stage ('Last 16')."""
     stage = m.get("stage") or ""
@@ -256,7 +286,100 @@ def _match_label(m: dict) -> str:
     return stage.replace("_", " ").title()
 
 
-def format_fixture_row(m: dict) -> tuple[datetime, str]:
+# --- standings -------------------------------------------------------------
+def standings_rows(standings_json: dict) -> list[dict]:
+    """The TOTAL table from a /competitions/{code}/standings response."""
+    for st in standings_json.get("standings", []):
+        if st.get("type") == "TOTAL":
+            return st.get("table", [])
+    return []
+
+
+def top_n_ids(rows: list[dict], n: int = TOP_N_CLASH) -> set[int]:
+    return {r["team"]["id"] for r in rows if r.get("position", 99) <= n}
+
+
+def format_standings_block(rows_by_comp: dict[str, list[dict]]) -> str:
+    """Top 5 per competition, plus followed teams outside the top 5 (with position)."""
+    out = []
+    for code in STANDINGS_COMPETITIONS:
+        rows = rows_by_comp.get(code)
+        if not rows:
+            continue
+        rows = sorted(rows, key=lambda r: r["position"])
+        followed = set(FOLLOWED_TEAMS.get(code, []))
+
+        def line(r):
+            mark = " [Your team]" if r["team"]["id"] in followed else ""
+            return (
+                f"{r['position']}. {_team_name(r['team'])} — {r['points']} pts "
+                f"({r['playedGames']} played){mark}"
+            )
+
+        out.append(f"## {COMP_NAMES[code]}")
+        out.extend(line(r) for r in rows[:STANDINGS_TOP_N])
+        extra = [r for r in rows[STANDINGS_TOP_N:] if r["team"]["id"] in followed]
+        if extra:
+            out.append("...")
+            out.extend(line(r) for r in extra)
+        out.append("")
+    return "\n".join(out).strip()
+
+
+# --- fixtures: inclusion rules + formatting -----------------------------------
+def classify_match(m: dict, comp: str, top4: set[int] | None = None) -> list[str]:
+    """Reason tags for including a match; an empty list means "leave it out".
+
+    PL/SA: involves a followed team, or both teams currently top 4.
+    PD:    both teams followed (big clashes only).
+    CL:    knockout stages -> all; league stage -> involves any followed team.
+    """
+    home, away = _team_id(m.get("homeTeam")), _team_id(m.get("awayTeam"))
+    teams = [t for t in (home, away) if t is not None]
+    if comp in ("PL", "SA"):
+        followed = set(FOLLOWED_TEAMS[comp])
+        if any(t in followed for t in teams):
+            return [TAG_YOURS]
+        if top4 and home in top4 and away in top4:
+            return [TAG_TOP4]
+        return []
+    if comp == "PD":
+        followed = set(FOLLOWED_TEAMS["PD"])
+        return [TAG_YOURS] if len(teams) == 2 and all(t in followed for t in teams) else []
+    if comp == "CL":
+        tags = []
+        if (m.get("stage") or "") != "LEAGUE_STAGE":
+            tags.append(TAG_KO)
+        if any(t in ALL_FOLLOWED_IDS for t in teams):
+            tags.insert(0, TAG_YOURS)
+        return tags
+    return []
+
+
+MUST_WATCH = "🔥 MUST WATCH"
+_NOT_UPCOMING = _FINISHED | _OFF
+
+
+def is_must_watch(m: dict, comp: str, top4: set[int] | None = None) -> bool:
+    """Display marker for an already-included match (inclusion rules unchanged).
+
+    Only upcoming/live matches qualify. PL/SA: both teams currently top 4.
+    PD: always (every included PD match is a both-followed clash).
+    CL: knockout stages.
+    """
+    if m.get("status") in _NOT_UPCOMING:
+        return False
+    if comp in ("PL", "SA"):
+        home, away = _team_id(m.get("homeTeam")), _team_id(m.get("awayTeam"))
+        return bool(top4) and home in top4 and away in top4
+    if comp == "PD":
+        return True
+    if comp == "CL":
+        return (m.get("stage") or "") != "LEAGUE_STAGE"
+    return False
+
+
+def format_fixture_row(m: dict, must_watch: bool = False) -> tuple[datetime, str]:
     """One match -> (kickoff in ET, markdown bullet)."""
     dt = datetime.fromisoformat(m["utcDate"].replace("Z", "+00:00")).astimezone(ET)
     home, away = _team_name(m.get("homeTeam")), _team_name(m.get("awayTeam"))
@@ -274,23 +397,33 @@ def format_fixture_row(m: dict) -> tuple[datetime, str]:
         line = f"- {home} vs {away} — {status}{suffix}"
     else:  # SCHEDULED / TIMED
         line = f"- {dt.strftime('%-I:%M %p')} ET — {home} vs {away}{suffix}"
+    if must_watch:
+        line += f" {MUST_WATCH}"
     return dt, line
 
 
 def format_fixtures_block(
-    matches_by_comp: dict[str, list[dict]], start, end
+    matches: list[dict], top4_by_comp: dict[str, set[int]], start, end
 ) -> tuple[str, int]:
-    """Group matches by competition, then ET date. Window is inclusive ET dates.
+    """Filter by inclusion rules + ET window, group by competition then ET date.
 
-    Returns (markdown block, match count); block is "" when there are no matches.
+    Returns (markdown block, match count); block is "" when nothing qualifies.
     """
+    rows_by_comp: dict[str, list] = {}
+    for m in matches:
+        comp = (m.get("competition") or {}).get("code")
+        if comp not in COMP_NAMES:
+            continue
+        tags = classify_match(m, comp, top4_by_comp.get(comp))
+        if not tags:
+            continue
+        dt, line = format_fixture_row(m, is_must_watch(m, comp, top4_by_comp.get(comp)))
+        if start <= dt.date() <= end:
+            rows_by_comp.setdefault(comp, []).append((dt, line))
+
     out, count = [], 0
-    for _code, name in FIXTURE_COMPETITIONS:
-        rows = []
-        for m in matches_by_comp.get(_code, []):
-            dt, line = format_fixture_row(m)
-            if start <= dt.date() <= end:
-                rows.append((dt, line))
+    for code, name in FIXTURE_COMPETITIONS:
+        rows = rows_by_comp.get(code)
         if not rows:
             continue
         rows.sort(key=lambda r: r[0])
@@ -308,55 +441,86 @@ def format_fixtures_block(
 
 
 def fixture_alert_notes(errors: dict[str, str]) -> list[str]:
-    """Alert lines for fixture-API problems (empty list when all competitions worked)."""
-    if not errors:
-        return []
-    detail = "; ".join(f"{c}: {sanitize_error(e, 60)}" for c, e in errors.items())
-    if len(errors) >= len(FIXTURE_COMPETITIONS):
-        return [f"Fixtures unavailable — all competition calls failed ({detail}). Reports are search-only."]
-    return [f"Fixtures partial — failed: {detail}"]
+    """Alert lines for football-data.org problems (empty when every call worked).
+
+    Error keys: "matches", "standings:PL", "standings:SA".
+    """
+    notes = []
+    if "matches" in errors:
+        notes.append(
+            f"Fixtures unavailable — matches call failed ({sanitize_error(errors['matches'], 80)}). "
+            "Reports are search-only."
+        )
+    bad = {k.split(":", 1)[1]: v for k, v in errors.items() if k.startswith("standings:")}
+    if bad:
+        detail = "; ".join(f"{c}: {sanitize_error(e, 60)}" for c, e in bad.items())
+        kind = "unavailable" if len(bad) >= len(STANDINGS_COMPETITIONS) else "partial"
+        notes.append(f"Standings {kind} — failed: {detail}")
+    return notes
 
 
-def fetch_fixtures(days: int = 7) -> tuple[str, dict[str, str]]:
-    """Fetch PL/SA/CL fixtures (yesterday .. +days, ET) from football-data.org.
+def _fd_get(key: str, path: str, params: dict | None = None) -> dict:
+    resp = requests.get(
+        f"https://api.football-data.org/v4/{path}",
+        headers={"X-Auth-Token": key},
+        params=params,
+        timeout=15,
+    )
+    resp.raise_for_status()
+    return resp.json()
 
-    Returns (block, errors). block is "" if nothing usable; errors maps competition
-    code -> error text for every call that failed (never raises).
+
+def fetch_football_data(days: int = 7) -> tuple[str, str, dict[str, str]]:
+    """Fetch fixtures + standings from football-data.org (3 calls per run).
+
+    1 x /matches?competitions=PL,SA,PD,CL for yesterday..+days (ET), and
+    2 x /competitions/{PL,SA}/standings. Returns (fixtures_block,
+    standings_block, errors); errors maps a call name to its error text.
+    Never raises — callers degrade to search-only and alert on errors.
     """
     key = os.environ.get("FOOTBALL_DATA_API_KEY")
     if not key:
         print("FOOTBALL_DATA_API_KEY not set; skipping fixtures (search-only)")
-        return "", {c: "FOOTBALL_DATA_API_KEY not set" for c, _ in FIXTURE_COMPETITIONS}
+        return "", "", {"matches": "FOOTBALL_DATA_API_KEY not set"}
 
     today = datetime.now(ET).date()
     start, end = today - timedelta(days=1), today + timedelta(days=days)
-    matches_by_comp: dict[str, list[dict]] = {}
     errors: dict[str, str] = {}
-    for code, _name in FIXTURE_COMPETITIONS:
-        try:
-            resp = requests.get(
-                f"https://api.football-data.org/v4/competitions/{code}/matches",
-                headers={"X-Auth-Token": key},
-                # UTC dates; one extra day at the end so late-evening ET kickoffs
-                # (next UTC day) are included. Exact ET filtering happens below.
-                params={
-                    "dateFrom": start.isoformat(),
-                    "dateTo": (end + timedelta(days=1)).isoformat(),
-                },
-                timeout=15,
-            )
-            resp.raise_for_status()
-            matches_by_comp[code] = resp.json().get("matches", [])
-        except Exception as e:
-            errors[code] = sanitize_error(e)
-            print(f"Fixture API failed for {code}: {errors[code]}")
 
-    block, count = format_fixtures_block(matches_by_comp, start, end)
-    if not block:
-        print("Fixture API returned no matches in window; search-only")
-        return "", errors
-    print(f"Fixtures: {count} matches {start}..{end} ({len(block)} chars)")
-    return block, errors
+    # Standings first: the top-4 sets drive the "Top-4 clash" inclusion rule.
+    rows_by_comp: dict[str, list[dict]] = {}
+    for code in STANDINGS_COMPETITIONS:
+        try:
+            rows_by_comp[code] = standings_rows(_fd_get(key, f"competitions/{code}/standings"))
+        except Exception as e:
+            errors[f"standings:{code}"] = sanitize_error(e)
+            print(f"Standings API failed for {code}: {errors[f'standings:{code}']}")
+    top4 = {c: top_n_ids(r) for c, r in rows_by_comp.items()}
+
+    matches: list[dict] = []
+    try:
+        matches = _fd_get(
+            key,
+            "matches",
+            {
+                "competitions": ",".join(c for c, _ in FIXTURE_COMPETITIONS),
+                # UTC dates; one extra day at the end so late-evening ET kickoffs
+                # (next UTC day) are included. Exact ET filtering happens later.
+                "dateFrom": start.isoformat(),
+                "dateTo": (end + timedelta(days=1)).isoformat(),
+            },
+        ).get("matches", [])
+    except Exception as e:
+        errors["matches"] = sanitize_error(e)
+        print(f"Fixture API failed: {errors['matches']}")
+
+    fixtures, count = format_fixtures_block(matches, top4, start, end)
+    standings = format_standings_block(rows_by_comp)
+    if not fixtures and "matches" not in errors:
+        print("Fixture API returned no qualifying matches in window")
+    print(f"Fixtures: {count} matches {start}..{end} ({len(fixtures)} chars); "
+          f"standings: {len(standings)} chars")
+    return fixtures, standings, errors
 
 
 def load_system_prompt() -> str:
@@ -610,19 +774,25 @@ def run_pipeline(dry_run: bool = False) -> str:
 
     print("Gathering web context...")
     context = gather_context()
-    schedule, fixture_errors = fetch_fixtures()
+    schedule, standings, fixture_errors = fetch_football_data()
     alert_notes = fixture_alert_notes(fixture_errors)
-    combined = (
-        (
-            "# OFFICIAL FIXTURE SCHEDULE — Premier League, Serie A, Champions League "
-            "(authoritative — exact ET dates/times/matchups)\n"
-            f"{schedule}\n\n"
-            "# WEB SEARCH CONTEXT (news/color only — NOT for fixture dates/times)\n"
-            f"{context}"
+    parts = []
+    if schedule:
+        parts.append(
+            "# OFFICIAL FIXTURE SCHEDULE — followed teams and big matches only "
+            "(authoritative — exact ET dates/times/matchups; rows ending in "
+            f"{MUST_WATCH} are the must-watch games)\n" + schedule
         )
-        if schedule
-        else context
+    if standings:
+        parts.append(
+            "# OFFICIAL STANDINGS (authoritative — use positions and points verbatim)\n"
+            + standings
+        )
+    parts.append(
+        "# WEB SEARCH CONTEXT (news/color only — NOT for fixture dates/times or "
+        f"standings)\n{context}" if parts else context
     )
+    combined = "\n\n".join(parts)
     system_prompt = load_system_prompt()
 
     reports: dict[str, str] = {}
