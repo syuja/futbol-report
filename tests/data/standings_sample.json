@@ -1,0 +1,168 @@
+{
+ "PL": {
+  "standings": [
+   {
+    "type": "HOME",
+    "table": []
+   },
+   {
+    "type": "TOTAL",
+    "table": [
+     {
+      "position": 1,
+      "team": {
+       "id": 57,
+       "shortName": "Arsenal",
+       "name": "Arsenal FC"
+      },
+      "points": 29,
+      "playedGames": 13
+     },
+     {
+      "position": 2,
+      "team": {
+       "id": 65,
+       "shortName": "Man City",
+       "name": "Man City FC"
+      },
+      "points": 23,
+      "playedGames": 13
+     },
+     {
+      "position": 3,
+      "team": {
+       "id": 397,
+       "shortName": "Brighton",
+       "name": "Brighton FC"
+      },
+      "points": 22,
+      "playedGames": 13
+     },
+     {
+      "position": 4,
+      "team": {
+       "id": 1044,
+       "shortName": "Bournemouth",
+       "name": "Bournemouth FC"
+      },
+      "points": 21,
+      "playedGames": 13
+     },
+     {
+      "position": 5,
+      "team": {
+       "id": 63,
+       "shortName": "Fulham",
+       "name": "Fulham FC"
+      },
+      "points": 20,
+      "playedGames": 13
+     },
+     {
+      "position": 6,
+      "team": {
+       "id": 341,
+       "shortName": "Leeds",
+       "name": "Leeds FC"
+      },
+      "points": 19,
+      "playedGames": 13
+     },
+     {
+      "position": 7,
+      "team": {
+       "id": 61,
+       "shortName": "Chelsea",
+       "name": "Chelsea FC"
+      },
+      "points": 18,
+      "playedGames": 13
+     },
+     {
+      "position": 8,
+      "team": {
+       "id": 64,
+       "shortName": "Liverpool",
+       "name": "Liverpool FC"
+      },
+      "points": 16,
+      "playedGames": 13
+     }
+    ]
+   }
+  ]
+ },
+ "SA": {
+  "standings": [
+   {
+    "type": "HOME",
+    "table": []
+   },
+   {
+    "type": "TOTAL",
+    "table": [
+     {
+      "position": 1,
+      "team": {
+       "id": 110,
+       "shortName": "Lazio",
+       "name": "Lazio FC"
+      },
+      "points": 35,
+      "playedGames": 13
+     },
+     {
+      "position": 2,
+      "team": {
+       "id": 100,
+       "shortName": "Roma",
+       "name": "Roma FC"
+      },
+      "points": 33,
+      "playedGames": 13
+     },
+     {
+      "position": 3,
+      "team": {
+       "id": 108,
+       "shortName": "Inter",
+       "name": "Inter FC"
+      },
+      "points": 32,
+      "playedGames": 13
+     },
+     {
+      "position": 4,
+      "team": {
+       "id": 7397,
+       "shortName": "Como",
+       "name": "Como FC"
+      },
+      "points": 29,
+      "playedGames": 13
+     },
+     {
+      "position": 5,
+      "team": {
+       "id": 98,
+       "shortName": "Milan",
+       "name": "Milan FC"
+      },
+      "points": 27,
+      "playedGames": 13
+     },
+     {
+      "position": 6,
+      "team": {
+       "id": 113,
+       "shortName": "Napoli",
+       "name": "Napoli FC"
+      },
+      "points": 20,
+      "playedGames": 13
+     }
+    ]
+   }
+  ]
+ }
+}

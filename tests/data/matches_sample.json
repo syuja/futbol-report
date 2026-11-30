@@ -1,0 +1,444 @@
+[
+ {
+  "competition": {
+   "code": "PL"
+  },
+  "utcDate": "2026-11-29T15:00:00Z",
+  "status": "FINISHED",
+  "stage": "REGULAR_SEASON",
+  "group": null,
+  "matchday": 12,
+  "homeTeam": {
+   "id": 57,
+   "name": "Arsenal FC",
+   "shortName": "Arsenal"
+  },
+  "awayTeam": {
+   "id": 63,
+   "name": "Fulham FC",
+   "shortName": "Fulham"
+  },
+  "score": {
+   "fullTime": {
+    "home": 2,
+    "away": 2
+   }
+  }
+ },
+ {
+  "competition": {
+   "code": "PL"
+  },
+  "utcDate": "2026-12-02T19:15:00Z",
+  "status": "TIMED",
+  "stage": "REGULAR_SEASON",
+  "group": null,
+  "matchday": 13,
+  "homeTeam": {
+   "id": 397,
+   "name": "Brighton FC",
+   "shortName": "Brighton"
+  },
+  "awayTeam": {
+   "id": 1044,
+   "name": "Bournemouth FC",
+   "shortName": "Bournemouth"
+  },
+  "score": {
+   "fullTime": {
+    "home": null,
+    "away": null
+   }
+  }
+ },
+ {
+  "competition": {
+   "code": "PL"
+  },
+  "utcDate": "2026-12-02T19:30:00Z",
+  "status": "TIMED",
+  "stage": "REGULAR_SEASON",
+  "group": null,
+  "matchday": 13,
+  "homeTeam": {
+   "id": 63,
+   "name": "Fulham FC",
+   "shortName": "Fulham"
+  },
+  "awayTeam": {
+   "id": 341,
+   "name": "Leeds FC",
+   "shortName": "Leeds"
+  },
+  "score": {
+   "fullTime": {
+    "home": null,
+    "away": null
+   }
+  }
+ },
+ {
+  "competition": {
+   "code": "PL"
+  },
+  "utcDate": "2026-12-02T19:30:00Z",
+  "status": "TIMED",
+  "stage": "REGULAR_SEASON",
+  "group": null,
+  "matchday": 13,
+  "homeTeam": {
+   "id": 397,
+   "name": "Brighton FC",
+   "shortName": "Brighton"
+  },
+  "awayTeam": {
+   "id": 63,
+   "name": "Fulham FC",
+   "shortName": "Fulham"
+  },
+  "score": {
+   "fullTime": {
+    "home": null,
+    "away": null
+   }
+  }
+ },
+ {
+  "competition": {
+   "code": "PL"
+  },
+  "utcDate": "2026-12-01T03:30:00Z",
+  "status": "TIMED",
+  "stage": "REGULAR_SEASON",
+  "group": null,
+  "matchday": 13,
+  "homeTeam": {
+   "id": 64,
+   "name": "Liverpool FC",
+   "shortName": "Liverpool"
+  },
+  "awayTeam": {
+   "id": 341,
+   "name": "Leeds FC",
+   "shortName": "Leeds"
+  },
+  "score": {
+   "fullTime": {
+    "home": null,
+    "away": null
+   }
+  }
+ },
+ {
+  "competition": {
+   "code": "SA"
+  },
+  "utcDate": "2026-11-30T19:45:00Z",
+  "status": "TIMED",
+  "stage": "REGULAR_SEASON",
+  "group": null,
+  "matchday": 13,
+  "homeTeam": {
+   "id": 7397,
+   "name": "Como FC",
+   "shortName": "Como"
+  },
+  "awayTeam": {
+   "id": 98,
+   "name": "Milan FC",
+   "shortName": "Milan"
+  },
+  "score": {
+   "fullTime": {
+    "home": null,
+    "away": null
+   }
+  }
+ },
+ {
+  "competition": {
+   "code": "SA"
+  },
+  "utcDate": "2026-12-01T19:45:00Z",
+  "status": "IN_PLAY",
+  "stage": "REGULAR_SEASON",
+  "group": null,
+  "matchday": 13,
+  "homeTeam": {
+   "id": 110,
+   "name": "Lazio FC",
+   "shortName": "Lazio"
+  },
+  "awayTeam": {
+   "id": 108,
+   "name": "Inter FC",
+   "shortName": "Inter"
+  },
+  "score": {
+   "fullTime": {
+    "home": 1,
+    "away": 0
+   }
+  }
+ },
+ {
+  "competition": {
+   "code": "SA"
+  },
+  "utcDate": "2026-12-05T17:00:00Z",
+  "status": "TIMED",
+  "stage": "REGULAR_SEASON",
+  "group": null,
+  "matchday": 14,
+  "homeTeam": {
+   "id": 108,
+   "name": "Inter FC",
+   "shortName": "Inter"
+  },
+  "awayTeam": {
+   "id": 98,
+   "name": "Milan FC",
+   "shortName": "Milan"
+  },
+  "score": {
+   "fullTime": {
+    "home": null,
+    "away": null
+   }
+  }
+ },
+ {
+  "competition": {
+   "code": "SA"
+  },
+  "utcDate": "2026-12-06T17:00:00Z",
+  "status": "POSTPONED",
+  "stage": "REGULAR_SEASON",
+  "group": null,
+  "matchday": 14,
+  "homeTeam": {
+   "id": 100,
+   "name": "Roma FC",
+   "shortName": "Roma"
+  },
+  "awayTeam": {
+   "id": 113,
+   "name": "Napoli FC",
+   "shortName": "Napoli"
+  },
+  "score": {
+   "fullTime": {
+    "home": null,
+    "away": null
+   }
+  }
+ },
+ {
+  "competition": {
+   "code": "PD"
+  },
+  "utcDate": "2026-12-03T20:00:00Z",
+  "status": "TIMED",
+  "stage": "REGULAR_SEASON",
+  "group": null,
+  "matchday": 15,
+  "homeTeam": {
+   "id": 86,
+   "name": "Real Madrid FC",
+   "shortName": "Real Madrid"
+  },
+  "awayTeam": {
+   "id": 81,
+   "name": "Barcelona FC",
+   "shortName": "Barcelona"
+  },
+  "score": {
+   "fullTime": {
+    "home": null,
+    "away": null
+   }
+  }
+ },
+ {
+  "competition": {
+   "code": "PD"
+  },
+  "utcDate": "2026-12-03T20:00:00Z",
+  "status": "TIMED",
+  "stage": "REGULAR_SEASON",
+  "group": null,
+  "matchday": 15,
+  "homeTeam": {
+   "id": 86,
+   "name": "Real Madrid FC",
+   "shortName": "Real Madrid"
+  },
+  "awayTeam": {
+   "id": 82,
+   "name": "Getafe FC",
+   "shortName": "Getafe"
+  },
+  "score": {
+   "fullTime": {
+    "home": null,
+    "away": null
+   }
+  }
+ },
+ {
+  "competition": {
+   "code": "CL"
+  },
+  "utcDate": "2026-12-02T20:00:00Z",
+  "status": "TIMED",
+  "stage": "LEAGUE_STAGE",
+  "group": null,
+  "matchday": 6,
+  "homeTeam": {
+   "id": 94,
+   "name": "Villarreal FC",
+   "shortName": "Villarreal"
+  },
+  "awayTeam": {
+   "id": 678,
+   "name": "Ajax FC",
+   "shortName": "Ajax"
+  },
+  "score": {
+   "fullTime": {
+    "home": null,
+    "away": null
+   }
+  }
+ },
+ {
+  "competition": {
+   "code": "CL"
+  },
+  "utcDate": "2026-12-02T20:00:00Z",
+  "status": "TIMED",
+  "stage": "LEAGUE_STAGE",
+  "group": null,
+  "matchday": 6,
+  "homeTeam": {
+   "id": 100,
+   "name": "Roma FC",
+   "shortName": "Roma"
+  },
+  "awayTeam": {
+   "id": 678,
+   "name": "Ajax FC",
+   "shortName": "Ajax"
+  },
+  "score": {
+   "fullTime": {
+    "home": null,
+    "away": null
+   }
+  }
+ },
+ {
+  "competition": {
+   "code": "CL"
+  },
+  "utcDate": "2026-12-04T20:00:00Z",
+  "status": "TIMED",
+  "stage": "LAST_16",
+  "group": null,
+  "matchday": null,
+  "homeTeam": {
+   "id": 5,
+   "name": "Bayern FC",
+   "shortName": "Bayern"
+  },
+  "awayTeam": {
+   "id": 61,
+   "name": "Chelsea FC",
+   "shortName": "Chelsea"
+  },
+  "score": {
+   "fullTime": {
+    "home": null,
+    "away": null
+   }
+  }
+ },
+ {
+  "competition": {
+   "code": "CL"
+  },
+  "utcDate": "2026-12-04T20:00:00Z",
+  "status": "TIMED",
+  "stage": "LAST_16",
+  "group": null,
+  "matchday": null,
+  "homeTeam": {
+   "id": 81,
+   "name": "Barcelona FC",
+   "shortName": "Barcelona"
+  },
+  "awayTeam": {
+   "id": 61,
+   "name": "Chelsea FC",
+   "shortName": "Chelsea"
+  },
+  "score": {
+   "fullTime": {
+    "home": null,
+    "away": null
+   }
+  }
+ },
+ {
+  "competition": {
+   "code": "PL"
+  },
+  "utcDate": "2026-11-20T20:00:00Z",
+  "status": "FINISHED",
+  "stage": "REGULAR_SEASON",
+  "group": null,
+  "matchday": 13,
+  "homeTeam": {
+   "id": 57,
+   "name": "Arsenal FC",
+   "shortName": "Arsenal"
+  },
+  "awayTeam": {
+   "id": 63,
+   "name": "Fulham FC",
+   "shortName": "Fulham"
+  },
+  "score": {
+   "fullTime": {
+    "home": 1,
+    "away": 1
+   }
+  }
+ },
+ {
+  "competition": {
+   "code": "PL"
+  },
+  "utcDate": "2026-12-20T20:00:00Z",
+  "status": "TIMED",
+  "stage": "REGULAR_SEASON",
+  "group": null,
+  "matchday": 13,
+  "homeTeam": {
+   "id": 57,
+   "name": "Arsenal FC",
+   "shortName": "Arsenal"
+  },
+  "awayTeam": {
+   "id": 63,
+   "name": "Fulham FC",
+   "shortName": "Fulham"
+  },
+  "score": {
+   "fullTime": {
+    "home": null,
+    "away": null
+   }
+  }
+ }
+]
