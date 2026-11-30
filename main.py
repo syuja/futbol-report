@@ -312,17 +312,18 @@ def format_standings_block(rows_by_comp: dict[str, list[dict]]) -> str:
 
         def line(r):
             mark = " ⭐" if r["team"]["id"] in followed else ""
+            # Bullets, not "N." — Markdown renderers renumber ordered lists,
+            # which turned "8. Napoli" into "6." after a gap.
             return (
-                f"{r['position']}. {_team_name(r['team'])} — {r['points']} pts "
+                f"- {r['position']} · {_team_name(r['team'])} — {r['points']} pts "
                 f"({r['playedGames']} played){mark}"
             )
 
         out.append(f"## {COMP_NAMES[code]}")
         out.extend(line(r) for r in rows[:STANDINGS_TOP_N])
-        extra = [r for r in rows[STANDINGS_TOP_N:] if r["team"]["id"] in followed]
-        if extra:
-            out.append("...")
-            out.extend(line(r) for r in extra)
+        out.extend(
+            line(r) for r in rows[STANDINGS_TOP_N:] if r["team"]["id"] in followed
+        )
         out.append("")
     return "\n".join(out).strip()
 

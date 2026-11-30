@@ -43,13 +43,14 @@ def test_top_n_ids():
 def test_standings_block_top5_plus_followed_outside():
     text = main.format_standings_block(ROWS)
     pl = text.split("## Serie A")[0]
-    assert "1. Arsenal — 29 pts (13 played) ⭐" in pl
-    assert "5. Fulham — 20 pts" in pl
+    assert "- 1 · Arsenal — 29 pts (13 played) ⭐" in pl
+    assert "- 5 · Fulham — 20 pts" in pl
     assert "6. Leeds" not in pl and "7. Chelsea" not in pl  # not followed, outside top 5
     # Liverpool (followed) is 8th -> appended after a separator with its position
-    assert pl.index("...") < pl.index("8. Liverpool — 16 pts (13 played) ⭐")
+    assert "- 8 · Liverpool — 16 pts (13 played) ⭐" in pl
+    assert "..." not in text  # no gap line: the rank shows the gap
     sa = text.split("## Serie A")[1]
-    assert "6. Napoli — 20 pts (13 played) ⭐" in sa  # followed, outside top 5
+    assert "- 6 · Napoli — 20 pts (13 played) ⭐" in sa  # followed, outside top 5
 
 
 def test_standings_block_handles_missing_competition():
@@ -288,4 +289,15 @@ def test_no_serie_a_priority_reordering():
 def test_standings_star_replaces_tag_text():
     text = main.format_standings_block(ROWS)
     assert "[Your team]" not in text and "⭐" in text
-    assert "3. Brighton — 22 pts (13 played)\n" in text + "\n"  # unfollowed: no star
+    assert "- 3 · Brighton — 22 pts (13 played)\n" in text + "\n"  # unfollowed: no star
+
+
+def test_standings_rows_are_bullets_not_ordered_list():
+    text = main.format_standings_block(ROWS)
+    rows = [l for l in text.splitlines() if not l.startswith("##") and l.strip()]
+    assert rows and all(l.startswith("- ") and " · " in l for l in rows)
+    assert not any(l[:1].isdigit() for l in text.splitlines())
+    pl = text.split("## Serie A")[0]
+    assert [l.split(" · ")[0] for l in pl.splitlines() if l.startswith("- ")] == [
+        "- 1", "- 2", "- 3", "- 4", "- 5", "- 8"
+    ]

@@ -43,6 +43,13 @@ def test_bullets():
     assert conv("*italic first* word") == "<i>italic first</i> word"  # not a bullet
 
 
+def test_standings_bullet_keeps_rank():
+    assert (
+        conv("- 8 · Napoli — 19 pts (13 played) ⭐")
+        == "• 8 · Napoli — 19 pts (13 played) ⭐"
+    )
+
+
 def test_links():
     out = conv("see [the site](https://example.com/a?b=1&c=2) now")
     assert out == 'see <a href="https://example.com/a?b=1&amp;c=2">the site</a> now'
