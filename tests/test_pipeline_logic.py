@@ -101,7 +101,9 @@ def test_sanitize_error_collapses_whitespace():
 def test_every_model_has_capped_tokens_and_primary_is_listed():
     assert main.PRIMARY_MODEL in main.MODELS
     for m in main.MODELS:
-        assert main.MODEL_CONFIG[m]["max_tokens"] == 6000
+        expected = 8000 if m == "anthropic/claude-haiku-5.5" else 6000
+        assert main.MODEL_CONFIG[m]["max_tokens"] == expected
+    assert "extra_body" not in main.MODEL_CONFIG["anthropic/claude-haiku-5.5"]
     assert main.MODEL_CONFIG["qwen/qwen3.8-flash"]["extra_body"]["reasoning"] == {
         "max_tokens": 2000
     }

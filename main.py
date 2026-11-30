@@ -45,10 +45,8 @@ PRIMARY_MODEL = "anthropic/claude-haiku-5.5"
 REQUEST_TIMEOUT_S = 180
 _REASONING_CAP = {"reasoning": {"max_tokens": 2000}}
 MODEL_CONFIG: dict[str, dict] = {
-    "anthropic/claude-haiku-5.5": {
-        "max_tokens": 6000,
-        "extra_body": dict(_REASONING_CAP),
-    },
+    # Haiku ignores reasoning.max_tokens (spends ~2-4k regardless), so no cap is set; max_tokens is raised to leave room for the content.
+    "anthropic/claude-haiku-5.5": {"max_tokens": 8000},
     # Providers ignore reasoning.max_tokens for DeepSeek (one spent all 6000 tokens thinking -> empty content), so reasoning is off.
     "deepseek/deepseek-v4.1-flash": {
         "max_tokens": 6000,
@@ -90,10 +88,10 @@ def build_search_queries() -> list[str]:
         f"Serie A results past weekend {month_year}",
         f"football manager changes news {month_year}",
         f"Champions League fixtures {date_range}",
-        f"Champions League final 2026 schedule preview",
+        f"Champions League current matchday fixtures kickoff times {date_range}",
         f"biggest soccer matches this week {date_range}",
         # === Transfer window ===
-        f"biggest summer transfers completed rumors {month_year}",
+        f"January transfer window {today.year + (1 if today.month > 6 else 0)} biggest rumors targets deals {month_year}",
     ]
 
 
