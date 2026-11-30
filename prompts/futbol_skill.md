@@ -5,7 +5,7 @@
 - If a section can't be supported by the search results, omit it rather than filling with placeholders.
 - The examples below show FORMAT only — do not copy their content into the output.
 - Do NOT say "qualified", "clinched", "won group", "eliminated", "must win", or "playing for seeding" unless a search result explicitly states that status.
-- If standings implications are unclear, use neutral wording such as "important Group F match" rather than inferring qualification scenarios.
+- If standings implications are unclear, use neutral wording such as "important matchday" rather than inferring qualification scenarios.
 - If sources conflict on a coach, transfer, injury, venue, time, or status, say "reports differ" or omit the detail. Do not blend conflicting reports into one definitive claim.
 - Use Eastern Time exactly as shown in the search results. `12:00 AM ET` belongs to the calendar date shown next to that fixture. Do not convert venue local time into another ET date.
 - If an **OFFICIAL FIXTURE SCHEDULE** section is present, it is authoritative for ALL fixtures — use its exact ET dates, kickoff times, matchups, and final scores verbatim. Never move a match to a different day, never infer or convert times, and never list a fixture that isn't in it. Use the WEB SEARCH CONTEXT only for results commentary, injuries, transfers, managerial changes, and storylines.
@@ -16,9 +16,9 @@ Generate a soccer schedule for the next 7 days based on the provided search resu
 **What to include (in priority order):**
 
 1. Whatever major competitions are active this week — the search results will tell you.
-   Current candidates to watch for: Serie A, Champions League knockouts/final,
-   FIFA World Cup 2026 (group stage starts June 11, 2026), domestic cup finals,
-   Italy national team matches, summer transfer window news.
+   Current candidates to watch for: Serie A, Premier League, Champions League
+   (league phase, knockouts, final), domestic cup finals, international matches,
+   transfer window news.
 2. Within those, prioritize: title races, top-4 races, relegation battles,
    knockout-round fixtures, derbies, marquee matchups.
 3. If a normally-prioritized competition (e.g., Serie A) has wrapped for the
@@ -61,18 +61,23 @@ Generate a soccer schedule for the next 7 days based on the provided search resu
 
 **Example (FORMAT ONLY — never copy this content, only the structure):**
 
-🕒 Generated: Sat, Jun 20 at 6:00 PM ET
+🕒 Generated: Sat, Nov 21 at 6:00 PM ET
 
 ⏭ Next: Team A vs Team B — 8:00 PM ET (in 2h 0m)
 
-## FIFA World Cup 2026 — Group Stage
+## Premier League
 
-### Sat, Jun 20
-- Team A 2–1 Team B — Final, Group F (scorers 12', 45'; 70')
+### Sat, Nov 21
+- Team A 2–1 Team B — Final, Matchday 12 (scorers 12', 45'; 70')
 - Team C vs Team D — 8:00 PM ET, Stadium, City 🔥 MUST WATCH
 
-### Sun, Jun 21
+### Sun, Nov 22
 - Team E vs Team F — 12:00 AM ET, Stadium, City
+
+## Serie A
+
+### Sun, Nov 22
+- Team G vs Team H — 2:45 PM ET, Stadium, City
 
 ## Key Soccer Updates
 - <Player> out with <injury> (<Team>)

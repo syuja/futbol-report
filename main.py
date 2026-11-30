@@ -3,6 +3,7 @@ import redis
 import html
 import os
 import sys
+import time
 import re
 import json
 import requests
@@ -28,6 +29,45 @@ BASE_DIR = Path(__file__).parent
 # How many run timestamps to keep in runs:index. Older entries beyond this
 # cap are trimmed after each new run is saved.
 MAX_RUNS_IN_INDEX = 50
+
+# Model lineup. PRIMARY_MODEL's report is the one sent to Telegram.
+MODELS = [
+    "anthropic/claude-haiku-5.5",
+    "deepseek/deepseek-v4.1-flash",
+    "qwen/qwen3.8-flash",
+    "google/gemma-4-31b-it",
+]
+PRIMARY_MODEL = "anthropic/claude-haiku-5.5"
+
+# Per-call limits. An explicit max_tokens matters beyond cost control: OpenRouter
+# reserves max_tokens x price up front, and an unset value made Sonnet fail with
+# 402 once the balance dipped below that reservation.
+REQUEST_TIMEOUT_S = 180
+_REASONING_CAP = {"reasoning": {"max_tokens": 2000}}
+MODEL_CONFIG: dict[str, dict] = {
+    "anthropic/claude-haiku-5.5": {
+        "max_tokens": 6000,
+        "extra_body": dict(_REASONING_CAP),
+    },
+    # Providers ignore reasoning.max_tokens for DeepSeek (one spent all 6000 tokens thinking -> empty content), so reasoning is off.
+    "deepseek/deepseek-v4.1-flash": {
+        "max_tokens": 6000,
+        "extra_body": {"reasoning": {"enabled": False}},
+    },
+    "qwen/qwen3.8-flash": {
+        "max_tokens": 6000,
+        "extra_body": {
+            **_REASONING_CAP,
+            "provider": {"order": ["alibaba"], "allow_fallbacks": True},
+        },
+    },
+    "google/gemma-4-31b-it": {"max_tokens": 6000},
+}
+DEFAULT_MODEL_CONFIG = {"max_tokens": 6000}
+ERROR_TRUNCATE_CHARS = 150
+SECRET_SHAPED_RE = re.compile(
+    r"(sk-[A-Za-z0-9_\-]{8,}|bot\d+:[A-Za-z0-9_\-]{10,}|Bearer\s+\S+|redis[s]?://\S+)"
+)
 ANSI_ESCAPE_RE = re.compile(r"\x1B(?:[@-Z\\-_]|\[[0-?]*[ -/]*[@-~])")
 CONTROL_CHAR_RE = re.compile(r"[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]")
 
@@ -39,16 +79,6 @@ def build_search_queries() -> list[str]:
     date_range = f"{today.strftime('%B %-d')} to {week_end.strftime('%B %-d %Y')}"
     month_year = today.strftime("%B %Y")
     return [
-        # === WORLD CUP 2026 (concluded — parked) ===
-        # f"FIFA World Cup 2026 fixtures today tomorrow {date_range} kickoff times",
-        # f"World Cup 2026 results scores yesterday {month_year}",
-        # f"World Cup 2026 group standings tables qualification {month_year}",
-        # f"World Cup 2026 knockout round bracket schedule {month_year}",
-        # f"World Cup 2026 top performers goals standout players {month_year}",
-        # f"World Cup 2026 injuries suspensions team news {date_range}",
-        # f"World Cup 2026 biggest matches upsets storylines this week {date_range}",
-        # f"FIFA World Cup 2026 schedule fixtures United States Mexico Canada",
-        # f"World Cup 2026 group draw teams matches",
         # === Transfers + manager news (Serie A, La Liga, major clubs) ===
         f"Serie A news transfers results Napoli Milan Inter Juventus {month_year}",
         f"La Liga news transfers Real Madrid Barcelona Atletico {month_year}",
@@ -62,10 +92,8 @@ def build_search_queries() -> list[str]:
         f"Champions League fixtures {date_range}",
         f"Champions League final 2026 schedule preview",
         f"biggest soccer matches this week {date_range}",
-        # === Post-World Cup transfer window (breakout players + big names) ===
-        f"World Cup 2026 breakout players summer transfers where moving {month_year}",
+        # === Transfer window ===
         f"biggest summer transfers completed rumors {month_year}",
-        f"World Cup standout players transfer interest clubs chasing {month_year}",
     ]
 
 
@@ -205,84 +233,178 @@ def gather_context() -> str:
     return combined
 
 
-def _pretty_group(match: dict) -> str:
-    """Human label for a match: 'Group E', else prettified stage ('Round Of 16')."""
-    group = match.get("group")
-    if group:
-        return group.replace("_", " ").title()
-    stage = match.get("stage") or ""
+FIXTURE_COMPETITIONS = [
+    ("PL", "Premier League"),
+    ("SA", "Serie A"),
+    ("CL", "Champions League"),
+]
+_FINISHED = {"FINISHED", "AWARDED"}
+_LIVE = {"IN_PLAY", "PAUSED"}
+_OFF = {"POSTPONED", "SUSPENDED", "CANCELLED"}
+_LEAGUE_STAGES = {"REGULAR_SEASON", "LEAGUE_STAGE"}
+ET = ZoneInfo("America/New_York")
+
+
+def _team_name(team: dict | None) -> str:
+    team = team or {}
+    return team.get("shortName") or team.get("name") or "TBD"
+
+
+def _match_label(m: dict) -> str:
+    """'Matchday 13' for league play, else the prettified stage ('Last 16')."""
+    stage = m.get("stage") or ""
+    if stage in _LEAGUE_STAGES or not stage:
+        return f"Matchday {m['matchday']}" if m.get("matchday") else ""
     return stage.replace("_", " ").title()
 
 
-def fetch_fixtures(days: int = 7) -> str:
-    """Fetch the authoritative WC fixture list (ET-formatted) from football-data.org.
+def format_fixture_row(m: dict) -> tuple[datetime, str]:
+    """One match -> (kickoff in ET, markdown bullet)."""
+    dt = datetime.fromisoformat(m["utcDate"].replace("Z", "+00:00")).astimezone(ET)
+    home, away = _team_name(m.get("homeTeam")), _team_name(m.get("awayTeam"))
+    label = _match_label(m)
+    suffix = f" ({label})" if label else ""
+    status = m.get("status")
+    ft = (m.get("score") or {}).get("fullTime") or {}
+    score = f"{ft.get('home', '?')}–{ft.get('away', '?')}"
+    if status in _FINISHED:
+        line = f"- {home} {score} {away} — FT{suffix}"
+    elif status in _LIVE:
+        tag = "HT" if status == "PAUSED" else "LIVE"
+        line = f"- {tag}: {home} {score} {away}{suffix}"
+    elif status in _OFF:
+        line = f"- {home} vs {away} — {status}{suffix}"
+    else:  # SCHEDULED / TIMED
+        line = f"- {dt.strftime('%-I:%M %p')} ET — {home} vs {away}{suffix}"
+    return dt, line
 
-    Returns a clearly-labeled dated block, or "" if unavailable (graceful fallback to
-    search-only — non-breaking).
+
+def format_fixtures_block(
+    matches_by_comp: dict[str, list[dict]], start, end
+) -> tuple[str, int]:
+    """Group matches by competition, then ET date. Window is inclusive ET dates.
+
+    Returns (markdown block, match count); block is "" when there are no matches.
+    """
+    out, count = [], 0
+    for _code, name in FIXTURE_COMPETITIONS:
+        rows = []
+        for m in matches_by_comp.get(_code, []):
+            dt, line = format_fixture_row(m)
+            if start <= dt.date() <= end:
+                rows.append((dt, line))
+        if not rows:
+            continue
+        rows.sort(key=lambda r: r[0])
+        out.append(f"## {name}")
+        cur = None
+        for dt, line in rows:
+            d = dt.strftime("%a, %b %-d")
+            if d != cur:
+                out.append(f"### {d}")
+                cur = d
+            out.append(line)
+        out.append("")
+        count += len(rows)
+    return "\n".join(out).strip(), count
+
+
+def fixture_alert_notes(errors: dict[str, str]) -> list[str]:
+    """Alert lines for fixture-API problems (empty list when all competitions worked)."""
+    if not errors:
+        return []
+    detail = "; ".join(f"{c}: {sanitize_error(e, 60)}" for c, e in errors.items())
+    if len(errors) >= len(FIXTURE_COMPETITIONS):
+        return [f"Fixtures unavailable — all competition calls failed ({detail}). Reports are search-only."]
+    return [f"Fixtures partial — failed: {detail}"]
+
+
+def fetch_fixtures(days: int = 7) -> tuple[str, dict[str, str]]:
+    """Fetch PL/SA/CL fixtures (yesterday .. +days, ET) from football-data.org.
+
+    Returns (block, errors). block is "" if nothing usable; errors maps competition
+    code -> error text for every call that failed (never raises).
     """
     key = os.environ.get("FOOTBALL_DATA_API_KEY")
     if not key:
         print("FOOTBALL_DATA_API_KEY not set; skipping fixtures (search-only)")
-        return ""
+        return "", {c: "FOOTBALL_DATA_API_KEY not set" for c, _ in FIXTURE_COMPETITIONS}
 
-    et = ZoneInfo("America/New_York")
-    today = datetime.now(et).date()
-    try:
-        resp = requests.get(
-            "https://api.football-data.org/v4/competitions/WC/matches",
-            headers={"X-Auth-Token": key},
-            params={
-                "dateFrom": (today - timedelta(days=1)).isoformat(),
-                "dateTo": (today + timedelta(days=days)).isoformat(),
-            },
-            timeout=15,
-        )
-        resp.raise_for_status()
-        matches = resp.json().get("matches", [])
-    except Exception as e:
-        print(f"Fixture API failed, falling back to search-only: {e}")
-        return ""
+    today = datetime.now(ET).date()
+    start, end = today - timedelta(days=1), today + timedelta(days=days)
+    matches_by_comp: dict[str, list[dict]] = {}
+    errors: dict[str, str] = {}
+    for code, _name in FIXTURE_COMPETITIONS:
+        try:
+            resp = requests.get(
+                f"https://api.football-data.org/v4/competitions/{code}/matches",
+                headers={"X-Auth-Token": key},
+                # UTC dates; one extra day at the end so late-evening ET kickoffs
+                # (next UTC day) are included. Exact ET filtering happens below.
+                params={
+                    "dateFrom": start.isoformat(),
+                    "dateTo": (end + timedelta(days=1)).isoformat(),
+                },
+                timeout=15,
+            )
+            resp.raise_for_status()
+            matches_by_comp[code] = resp.json().get("matches", [])
+        except Exception as e:
+            errors[code] = sanitize_error(e)
+            print(f"Fixture API failed for {code}: {errors[code]}")
 
-    rows = []
-    for m in matches:
-        dt = datetime.fromisoformat(m["utcDate"].replace("Z", "+00:00")).astimezone(et)
-        home = (m.get("homeTeam") or {}).get("name") or "TBD"
-        away = (m.get("awayTeam") or {}).get("name") or "TBD"
-        label = _pretty_group(m)
-        if m.get("status") == "FINISHED":
-            ft = (m.get("score") or {}).get("fullTime") or {}
-            matchup = f"{home} {ft.get('home', '?')}–{ft.get('away', '?')} {away}"
-            suffix = f" ({label}, FINAL)" if label else " (FINAL)"
-        else:
-            matchup = f"{home} vs {away}"
-            suffix = f" ({label})" if label else ""
-        rows.append((dt, f"- {dt.strftime('%-I:%M %p')} ET — {matchup}{suffix}"))
-
-    if not rows:
+    block, count = format_fixtures_block(matches_by_comp, start, end)
+    if not block:
         print("Fixture API returned no matches in window; search-only")
-        return ""
-
-    rows.sort(key=lambda r: r[0])
-    lines, cur_date = [], None
-    for dt, line in rows:
-        d = dt.strftime("%a, %b %-d")
-        if d != cur_date:
-            lines.append(f"### {d}")
-            cur_date = d
-        lines.append(line)
-    block = "\n".join(lines)
-    print(f"Fixtures: {len(rows)} matches over {days + 1} days ({len(block)} chars)")
-    return block
+        return "", errors
+    print(f"Fixtures: {count} matches {start}..{end} ({len(block)} chars)")
+    return block, errors
 
 
 def load_system_prompt() -> str:
     return (BASE_DIR / "prompts" / "futbol_skill.md").read_text()
 
 
-def generate_report(system_prompt: str, context: str, model: str) -> str:
+def extract_content(response) -> str:
+    """Pull non-empty text out of a chat completion, or raise ValueError.
+
+    Reasoning models can spend the whole token budget thinking and return
+    content=None/"" — that must be a failure, not a blank report.
+    """
+    choices = getattr(response, "choices", None) or []
+    if not choices:
+        raise ValueError("response had no choices")
+    choice = choices[0]
+    content = getattr(choice.message, "content", None)
+    text = _clean_model_output(content) if content else ""
+    if not text or not text.strip():
+        finish = getattr(choice, "finish_reason", None)
+        raise ValueError(f"empty content (finish_reason={finish})")
+    return text
+
+
+def _collect_stats(response, latency_s: float) -> dict:
+    usage = getattr(response, "usage", None)
+    extra = getattr(usage, "model_extra", None) or {}
+    details = getattr(usage, "completion_tokens_details", None)
+    return {
+        "latency_s": round(latency_s, 1),
+        "prompt_tokens": getattr(usage, "prompt_tokens", None),
+        "completion_tokens": getattr(usage, "completion_tokens", None),
+        "reasoning_tokens": getattr(details, "reasoning_tokens", None),
+        "cost": extra.get("cost"),
+    }
+
+
+def generate_report(
+    system_prompt: str, context: str, model: str, stats: dict | None = None
+) -> str:
+    # max_retries=0 keeps the worst case bounded: 4 models x 180s = 720s < the
+    # Lambda's 900s timeout. A failed model is reported, not retried.
     client = OpenAI(
         base_url="https://openrouter.ai/api/v1",
         api_key=OPENROUTER_API_KEY,
+        max_retries=0,
     )
     now_et = datetime.now(ZoneInfo("America/New_York")).strftime(
         "%A, %b %d at %-I:%M %p ET"
@@ -292,12 +414,16 @@ def generate_report(system_prompt: str, context: str, model: str) -> str:
         f"Web search results:\n\n{context}\n\n"
         f"Generate the soccer digest now."
     )
+    config = MODEL_CONFIG.get(model, DEFAULT_MODEL_CONFIG)
+    started = time.monotonic()
     raw = client.chat.completions.with_raw_response.create(
         model=model,
         messages=[
             {"role": "system", "content": system_prompt},
             {"role": "user", "content": user_message},
         ],
+        timeout=REQUEST_TIMEOUT_S,
+        **config,
     )
     try:
         response = raw.parse()
@@ -305,7 +431,10 @@ def generate_report(system_prompt: str, context: str, model: str) -> str:
         dump_path = _dump_raw_failure(model, raw)
         print(f"Raw response dump written to {dump_path}")
         raise
-    return _clean_model_output(response.choices[0].message.content)
+    text = extract_content(response)
+    if stats is not None:
+        stats.update(_collect_stats(response, time.monotonic() - started))
+    return text
 
 
 def _prune_stale_index_entries(r: redis.Redis) -> None:
@@ -347,19 +476,58 @@ def save_run_to_redis(timestamp: str, reports: dict[str, str]) -> None:
     print(f"Saved run {timestamp} to Redis")
 
 
-def send_to_telegram(timestamp: str, report: str) -> None:
-    """Send the primary report to Telegram with a link to the site.
+def sanitize_error(err: object, limit: int = ERROR_TRUNCATE_CHARS) -> str:
+    """One-line, secret-scrubbed, truncated error text for alerts."""
+    text = " ".join(str(err).split())
+    text = SECRET_SHAPED_RE.sub("<redacted>", text)
+    return text if len(text) <= limit else text[: limit - 1] + "…"
 
-    Fails silently — Redis is the source of truth; Telegram is just notification.
+
+def select_telegram_report(
+    reports: dict[str, str], primary: str = PRIMARY_MODEL
+) -> tuple[str, str, bool] | None:
+    """Pick the report to send: (model, report, is_fallback), or None if empty.
+
+    Primary wins; otherwise the first successful report in MODELS order.
     """
-    token = os.environ.get("TELEGRAM_BOT_TOKEN")
-    chat_id = os.environ.get("TELEGRAM_CHAT_ID")
-    if not token or not chat_id:
-        print("Telegram not configured (missing token or chat_id); skipping")
-        return
+    if not reports:
+        return None
+    if primary in reports:
+        return primary, reports[primary], False
+    for model in MODELS:
+        if model in reports:
+            return model, reports[model], True
+    model = next(iter(reports))  # a model outside MODELS; still better than silence
+    return model, reports[model], True
 
+
+def format_failure_alert(
+    failures: dict[str, str], total: int, notes: list[str] | None = None
+) -> str:
+    """Short alert text: failed models (errors truncated/scrubbed) + extra notes."""
+    lines = []
+    if failures:
+        lines.append(f"⚠️ Futbol Report: {len(failures)}/{total} models failed")
+        for model, err in failures.items():
+            lines.append(f"• {model}: {sanitize_error(err)}")
+        if len(failures) >= total:
+            lines.append("All models failed — no report was saved.")
+    else:
+        lines.append("⚠️ Futbol Report alert")
+    for note in notes or []:
+        lines.append(f"• {note}")
+    return "\n".join(lines)
+
+
+def build_telegram_message(
+    timestamp: str, report: str, model: str | None = None, is_fallback: bool = False
+) -> str:
+    """Header + (budget-truncated) body, within Telegram's 4096 UTF-16 unit limit."""
     site_url = f"https://samiryuja.dev/projects/futbol-report?run={timestamp}"
-    header = f"⚽ New Futbol Report\nCompare all four models: {site_url}\n\n"
+    header = f"⚽ New Futbol Report\nSide-by-side model comparison: {site_url}\n"
+    if is_fallback and model:
+        header += f"(Primary model failed — this report is from {model})\n"
+    header += "\n"
     footer = f"\n\n…(truncated — full report: {site_url})"
 
     # Telegram's per-message limit is 4096 UTF-16 code units (emoji/em-dashes
@@ -371,38 +539,85 @@ def send_to_telegram(timestamp: str, report: str) -> None:
         while _utf16_len(body) > max_body:
             body = body[:-30]
         body = body.rstrip() + footer
+    return header + body
+
+
+def _post_telegram(text: str) -> bool:
+    """POST one message to Telegram. Never raises; returns True on success."""
+    token = os.environ.get("TELEGRAM_BOT_TOKEN")
+    chat_id = os.environ.get("TELEGRAM_CHAT_ID")
+    if not token or not chat_id:
+        print("Telegram not configured (missing token or chat_id); skipping")
+        return False
     try:
         resp = requests.post(
             f"https://api.telegram.org/bot{token}/sendMessage",
-            json={
-                "chat_id": chat_id,
-                "text": header + body,
-                "disable_web_page_preview": True,
-            },
+            json={"chat_id": chat_id, "text": text, "disable_web_page_preview": True},
             timeout=10,
         )
         resp.raise_for_status()
-        print("Sent report to Telegram")
+        return True
     except Exception as e:
-        print(f"Telegram send failed: {e}")
+        # requests errors can embed the URL (and so the bot token) — scrub it.
+        print(f"Telegram send failed: {sanitize_error(e)}".replace(token, "<token>"))
+        return False
 
 
-def run_pipeline() -> str:
+def send_to_telegram(
+    timestamp: str, report: str, model: str | None = None, is_fallback: bool = False
+) -> None:
+    """Send the chosen report to Telegram. Redis is the source of truth."""
+    if _post_telegram(build_telegram_message(timestamp, report, model, is_fallback)):
+        print("Sent report to Telegram")
+
+
+def send_failure_alert(
+    failures: dict[str, str], total: int, notes: list[str] | None = None
+) -> None:
+    if _post_telegram(format_failure_alert(failures, total, notes)):
+        print("Sent failure alert to Telegram")
+
+
+def _print_dry_run(
+    timestamp: str, reports: dict, failures: dict, stats: dict, total: int,
+    notes: list[str],
+) -> None:
+    print("\n" + "=" * 70 + "\nDRY RUN — no Redis save, no Telegram\n" + "=" * 70)
+    for model in MODELS:
+        if model in stats:
+            st = stats[model]
+            print(
+                f"[{model}] latency={st.get('latency_s')}s "
+                f"in={st.get('prompt_tokens')} out={st.get('completion_tokens')} "
+                f"reasoning={st.get('reasoning_tokens')} cost=${st.get('cost')}"
+            )
+        if model in failures:
+            print(f"[{model}] FAILED: {sanitize_error(failures[model])}")
+        if model in reports:
+            print("  --- first 15 lines ---")
+            for line in reports[model].splitlines()[:15]:
+                print(f"  | {line}")
+    if failures or notes:
+        print("\nWould send alert:\n" + format_failure_alert(failures, total, notes))
+    if picked := select_telegram_report(reports):
+        model, report, is_fb = picked
+        msg = build_telegram_message(timestamp, report, model, is_fb)
+        print(f"\nWould send to Telegram ({model}, fallback={is_fb}, "
+              f"{_utf16_len(msg)} UTF-16 units):\n" + msg[:600] + "\n…")
+
+
+def run_pipeline(dry_run: bool = False) -> str:
     """The actual work: search, generate, save. Returns the run timestamp."""
     timestamp = datetime.now(ZoneInfo("America/New_York")).strftime("%Y%m%d_%H%M%S")
-    models = [
-        "anthropic/claude-sonnet-4.6",
-        "moonshotai/kimi-k2.6",
-        "qwen/qwen3.6-flash",
-        "google/gemma-4-31b-it",
-    ]
 
     print("Gathering web context...")
     context = gather_context()
-    schedule = fetch_fixtures()
+    schedule, fixture_errors = fetch_fixtures()
+    alert_notes = fixture_alert_notes(fixture_errors)
     combined = (
         (
-            "# OFFICIAL FIXTURE SCHEDULE (authoritative — exact ET dates/times/matchups)\n"
+            "# OFFICIAL FIXTURE SCHEDULE — Premier League, Serie A, Champions League "
+            "(authoritative — exact ET dates/times/matchups)\n"
             f"{schedule}\n\n"
             "# WEB SEARCH CONTEXT (news/color only — NOT for fixture dates/times)\n"
             f"{context}"
@@ -412,21 +627,37 @@ def run_pipeline() -> str:
     )
     system_prompt = load_system_prompt()
 
-    reports = {}
-    for model in models:
+    reports: dict[str, str] = {}
+    failures: dict[str, str] = {}
+    stats: dict[str, dict] = {}
+    for model in MODELS:
         print(f"Generating report with {model}...")
+        stats[model] = {}
         try:
-            report = generate_report(system_prompt, combined, model)
-            reports[model] = report
+            reports[model] = generate_report(
+                system_prompt, combined, model, stats[model]
+            )
         except Exception as e:
-            print(f"FAILED for {model}: {e}")
-            continue
+            failures[model] = sanitize_error(e, limit=500)
+            print(f"FAILED for {model}: {sanitize_error(e, limit=500)}")
 
-    if reports:
-        save_run_to_redis(timestamp, reports)
-        primary_model = "anthropic/claude-sonnet-4.6"
-        if primary_model in reports:
-            send_to_telegram(timestamp, reports[primary_model])
+    if dry_run:
+        _print_dry_run(timestamp, reports, failures, stats, len(MODELS), alert_notes)
+        if not reports:
+            raise RuntimeError("All models failed (dry run)")
+        return timestamp
+
+    if failures or alert_notes:
+        send_failure_alert(failures, len(MODELS), alert_notes)
+    if not reports:
+        raise RuntimeError(
+            f"All {len(MODELS)} models failed: "
+            + "; ".join(f"{m}: {sanitize_error(e, 80)}" for m, e in failures.items())
+        )
+
+    save_run_to_redis(timestamp, reports)
+    model, report, is_fallback = select_telegram_report(reports)
+    send_to_telegram(timestamp, report, model, is_fallback)
 
     print(f"All done. Reports for timestamp {timestamp}")
     return timestamp
@@ -443,7 +674,7 @@ def main():
     if "--debug-search" in sys.argv:
         debug_search()
         return
-    run_pipeline()
+    run_pipeline(dry_run="--dry-run" in sys.argv)
 
 
 if __name__ == "__main__":
