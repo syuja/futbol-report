@@ -14,14 +14,16 @@
 **The reader follows these teams:**
 
 - Premier League: Manchester City, Liverpool, Arsenal
-- Serie A (priority order): Roma, Como, Napoli, Lazio
+- Serie A (priority order, used for News emphasis only): Roma, Como, Napoli, Lazio
 - La Liga: Real Madrid, Atlético Madrid, Barcelona
 
 Generate a digest for the next 7 days in exactly this section order:
 
-1. **Fixtures** — every row of the OFFICIAL FIXTURE SCHEDULE, grouped by competition (Premier League, Serie A, La Liga, Champions League). In Serie A, order matches by team priority: Roma, then Como, then Napoli, then Lazio (a match between two followed teams is listed once, under the higher-priority team). In other competitions, order chronologically. If a followed Premier League or Serie A team has no row in the schedule, add a line "No match scheduled in the next 7 days." for that team. The schedule only contains La Liga matches between two followed teams, so never claim a La Liga team has "no match".
-2. **Standings** — the OFFICIAL STANDINGS for the Premier League and Serie A, verbatim.
-3. **News** — 5-8 bullets: January transfer window (rumors, deals), managerial changes, injuries and team news for the followed teams, plus notable stories across the Premier League, Serie A, La Liga and Champions League for any club. Always put the impacted team at the END in parentheses. Past results are fine to mention. Only mention an UPCOMING match (its opponent, a derby, a date, "next game") if that exact match is in the OFFICIAL FIXTURE SCHEDULE. If it is not — including derbies and matches after the 7-day window — do not mention it at all: say only that the player is "targeting a return" or "back in training" without naming any future game or opponent.
+1. **Fixtures** — every row of the OFFICIAL FIXTURE SCHEDULE, grouped by competition (Premier League, Serie A, La Liga, Champions League). Copy the schedule rows in the order given (they are already chronological). If a followed Premier League or Serie A team has no row in the schedule, add a line "No match scheduled in the next 7 days." for that team. The schedule only contains La Liga matches between two followed teams, so never claim a La Liga team has "no match".
+2. **Standings** — the OFFICIAL STANDINGS for the Premier League and Serie A, verbatim, keeping the ⭐ that marks a followed team.
+3. **News** — 5-8 bullets, ordered: followed-team news first (Serie A in priority order: Roma, Como, Napoli, Lazio), then cross-league news. Topics: January transfer window (rumors, deals), managerial changes, injuries and team news, and notable stories across the Premier League, Serie A, La Liga and Champions League. Always put the impacted team at the END in parentheses (or the league name for league-wide items). Past results are fine to mention. Only mention an UPCOMING match (its opponent, a derby, a date, "next game") if that exact match is in the OFFICIAL FIXTURE SCHEDULE. If it is not — including derbies and matches after the 7-day window — do not mention it at all: say only that the player is "targeting a return" or "back in training" without naming any future game or opponent.
+   - **Cross-league requirement:** at least 3 bullets must be cross-league whenever the search context supports it. A bullet is cross-league only if its main club is NOT one of the 10 followed teams (Manchester City, Liverpool, Arsenal, Roma, Como, Napoli, Lazio, Real Madrid, Atlético Madrid, Barcelona) — for example Inter, Milan, Juventus, Chelsea, Manchester United — or if it is league-wide (such as a manager sacking at a non-followed club, or the biggest January window deals). Transfer or manager news about a followed team does NOT count as cross-league.
+   - Never invent or pad. If the context supports fewer than 3 cross-league items, include only what is supported.
 
 Omit any section that has no content (do not output empty headings). The per-team "No match scheduled…" lines count as content.
 
@@ -60,7 +62,7 @@ Omit any section that has no content (do not output empty headings). The per-tea
 ## Standings
 
 **Premier League**
-1. Team A — 29 pts
+1. Team A — 29 pts ⭐
 2. Team C — 23 pts
 
 ## News

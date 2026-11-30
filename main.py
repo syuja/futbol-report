@@ -4,6 +4,7 @@ import html
 import os
 import sys
 import time
+import unicodedata
 import re
 import json
 import requests
@@ -310,7 +311,7 @@ def format_standings_block(rows_by_comp: dict[str, list[dict]]) -> str:
         followed = set(FOLLOWED_TEAMS.get(code, []))
 
         def line(r):
-            mark = " [Your team]" if r["team"]["id"] in followed else ""
+            mark = " ⭐" if r["team"]["id"] in followed else ""
             return (
                 f"{r['position']}. {_team_name(r['team'])} — {r['points']} pts "
                 f"({r['playedGames']} played){mark}"
@@ -419,17 +420,17 @@ def format_fixtures_block(
             continue
         dt, line = format_fixture_row(m, is_must_watch(m, comp, top4_by_comp.get(comp)))
         if start <= dt.date() <= end:
-            rows_by_comp.setdefault(comp, []).append((dt, line))
+            rows_by_comp.setdefault(comp, []).append((dt, _team_name(m.get("homeTeam")), line))
 
     out, count = [], 0
     for code, name in FIXTURE_COMPETITIONS:
         rows = rows_by_comp.get(code)
         if not rows:
             continue
-        rows.sort(key=lambda r: r[0])
+        rows.sort(key=lambda r: (r[0], r[1]))  # kickoff, then home team
         out.append(f"## {name}")
         cur = None
-        for dt, line in rows:
+        for dt, _home, line in rows:
             d = dt.strftime("%a, %b %-d")
             if d != cur:
                 out.append(f"### {d}")
@@ -681,56 +682,236 @@ def format_failure_alert(
     return "\n".join(lines)
 
 
+# --- Telegram HTML rendering ---------------------------------------------------
+_HEADING_RE = re.compile(r"^\s*#{1,6}\s*(\S.*)$")
+_RULE_RE = re.compile(r"^\s*([-*_])(\s*\1){2,}\s*$")
+_BULLET_RE = re.compile(r"^(\s*)[-*]\s+")
+_LINK_RE = re.compile(r"\[([^\]\n]+)\]\((https?://[^)\s]+)\)")
+_BOLD_RE = re.compile(r"\*\*(.+?)\*\*")
+_ITALIC_RE = re.compile(r"(?<!\*)\*(?!\*)([^*\n]+?)(?<!\*)\*(?!\*)")
+_TAG_RE = re.compile(r"<[^>]+>")
+_SECTION_EMOJI = {"fixtures": "🏟️", "standings": "📊", "news": "📰"}
+
+
+def _starts_with_emoji(text: str) -> bool:
+    return bool(text) and unicodedata.category(text[0]) in ("So", "Sk")
+
+
+def _tags_balanced(html_line: str) -> bool:
+    stack = []
+    for m in re.finditer(r"<(/?)(\w+)[^>]*>", html_line):
+        closing, name = m.group(1), m.group(2).lower()
+        if not closing:
+            stack.append(name)
+        elif not stack or stack.pop() != name:
+            return False
+    return not stack
+
+
+def _inline_to_html(text: str) -> str:
+    """Escape, then convert links/bold/italic; strip stray * markers. Underscores untouched."""
+    text = html.escape(text, quote=False)  # & < >
+    links: list[str] = []
+
+    def stash(m: re.Match) -> str:
+        url = m.group(2).replace('"', "%22")
+        links.append(f'<a href="{url}">{m.group(1)}</a>')
+        return f"\x00{len(links) - 1}\x00"
+
+    text = _LINK_RE.sub(stash, text)
+    text = _BOLD_RE.sub(r"<b>\1</b>", text)
+    text = _ITALIC_RE.sub(r"<i>\1</i>", text)
+    text = text.replace("*", "")  # unmatched leftovers
+    return re.sub(r"\x00(\d+)\x00", lambda m: links[int(m.group(1))], text)
+
+
+def _plain_inline(text: str) -> str:
+    """Markdown-ish text -> plain text (used when a line's HTML would be malformed)."""
+    text = _LINK_RE.sub(r"\1 (\2)", text)
+    return html.escape(text.replace("*", ""), quote=False)
+
+
+def markdown_line_to_html(line: str) -> str | None:
+    """Convert one report line to Telegram-HTML. None means "drop this line".
+
+    Always returns balanced tags; a line whose markup would nest badly is
+    degraded to escaped plain text rather than risk a Telegram 400.
+    """
+    if _RULE_RE.match(line):
+        return None
+    line = line.rstrip()
+    m = _HEADING_RE.match(line)
+    if m:
+        title = m.group(1).replace("*", "").strip()
+        sec = re.match(r"(fixtures|standings|news)\b", title, re.I)
+        if sec and not _starts_with_emoji(title):
+            title = f"{_SECTION_EMOJI[sec.group(1).lower()]} {title}"
+        out = f"<b>{html.escape(title, quote=False)}</b>"
+        return out
+    bullet = _BULLET_RE.match(line)
+    prefix = ""
+    if bullet:
+        prefix = f"{bullet.group(1)}• "
+        line = line[bullet.end():]
+    out = prefix + _inline_to_html(line)
+    if not _tags_balanced(out):
+        out = prefix + _plain_inline(line)
+    return out
+
+
+def report_to_html_lines(report: str) -> list[str]:
+    lines = []
+    for raw in report.splitlines():
+        conv = markdown_line_to_html(raw)
+        if conv is None:
+            continue
+        if not conv.strip() and lines and not lines[-1].strip():
+            continue  # collapse repeated blank lines
+        lines.append(conv)
+    while lines and not lines[0].strip():
+        lines.pop(0)
+    while lines and not lines[-1].strip():
+        lines.pop()
+    return lines
+
+
+def html_to_plain(text: str) -> str:
+    """Tags removed (links become 'text (url)'), entities unescaped."""
+    text = re.sub(r'<a href="([^"]*)">(.*?)</a>', r"\2 (\1)", text)
+    return html.unescape(_TAG_RE.sub("", text))
+
+
+def visible_len(html_text: str) -> int:
+    """UTF-16 length of what Telegram shows for an HTML message (tags stripped)."""
+    return _utf16_len(html.unescape(_TAG_RE.sub("", html_text)))
+
+
+def build_telegram_payloads(
+    timestamp: str,
+    report: str,
+    model: str | None = None,
+    is_fallback: bool = False,
+    title_prefix: str = "",
+) -> tuple[str, str]:
+    """(html_message, plain_message), each within Telegram's 4096 UTF-16 unit limit.
+
+    Report lines are added one at a time while visible text + footer + 20 slack
+    fits; truncation happens on a line boundary and ends with "…". The header
+    and footer are always included.
+    """
+    run_url = f"https://samiryuja.dev/projects/futbol-report?run={timestamp}"
+    title = f"{title_prefix}⚽ Futbol Report"
+    label = (
+        f"(Primary model failed — this report is from {model})"
+        if is_fallback and model
+        else None
+    )
+    footer_text = f"Compare all {len(MODELS)} models →"
+    body_html = report_to_html_lines(report)
+
+    def assemble(lines: list[str], *, plain: bool, ellipsis: bool) -> str:
+        if plain:
+            head = [title] + ([label] if label else [])
+            foot = f"{footer_text} {run_url}"
+            body = [html_to_plain(l) for l in lines]
+        else:
+            head = [f"<b>{html.escape(title, quote=False)}</b>"] + (
+                [html.escape(label, quote=False)] if label else []
+            )
+            foot = f'<a href="{run_url}">{footer_text}</a>'
+            body = lines
+        parts = head + [""] + body + (["…"] if ellipsis else []) + ["", foot]
+        return "\n".join(parts)
+
+    def measure(text: str, plain: bool) -> int:
+        return _utf16_len(text) if plain else visible_len(text)
+
+    out = []
+    for plain in (False, True):
+        limit = 4096 - 20
+        if measure(assemble(body_html, plain=plain, ellipsis=False), plain) <= limit:
+            out.append(assemble(body_html, plain=plain, ellipsis=False))
+            continue
+        kept: list[str] = []
+        for line in body_html:
+            if measure(assemble(kept + [line], plain=plain, ellipsis=True), plain) > limit:
+                break
+            kept.append(line)
+        while kept and not kept[-1].strip():
+            kept.pop()
+        out.append(assemble(kept, plain=plain, ellipsis=True))
+    return out[0], out[1]
+
+
 def build_telegram_message(
-    timestamp: str, report: str, model: str | None = None, is_fallback: bool = False
+    timestamp: str,
+    report: str,
+    model: str | None = None,
+    is_fallback: bool = False,
+    title_prefix: str = "",
 ) -> str:
-    """Header + (budget-truncated) body, within Telegram's 4096 UTF-16 unit limit."""
-    site_url = f"https://samiryuja.dev/projects/futbol-report?run={timestamp}"
-    header = f"⚽ New Futbol Report\nSide-by-side model comparison: {site_url}\n"
-    if is_fallback and model:
-        header += f"(Primary model failed — this report is from {model})\n"
-    header += "\n"
-    footer = f"\n\n…(truncated — full report: {site_url})"
-
-    # Telegram's per-message limit is 4096 UTF-16 code units (emoji/em-dashes
-    # count as 2). Budget header + footer in UTF-16 so a truncated message
-    # can't overflow. 20 units of slack for safety.
-    max_body = 4096 - _utf16_len(header) - _utf16_len(footer) - 20
-    body = report
-    if _utf16_len(body) > max_body:
-        while _utf16_len(body) > max_body:
-            body = body[:-30]
-        body = body.rstrip() + footer
-    return header + body
+    """The HTML message (see build_telegram_payloads)."""
+    return build_telegram_payloads(timestamp, report, model, is_fallback, title_prefix)[0]
 
 
-def _post_telegram(text: str) -> bool:
-    """POST one message to Telegram. Never raises; returns True on success."""
+def _telegram_post(payload: dict) -> tuple[bool, int | None]:
+    """POST sendMessage. Never raises; returns (ok, http_status_or_None)."""
     token = os.environ.get("TELEGRAM_BOT_TOKEN")
     chat_id = os.environ.get("TELEGRAM_CHAT_ID")
     if not token or not chat_id:
         print("Telegram not configured (missing token or chat_id); skipping")
-        return False
+        return False, None
     try:
         resp = requests.post(
             f"https://api.telegram.org/bot{token}/sendMessage",
-            json={"chat_id": chat_id, "text": text, "disable_web_page_preview": True},
+            json={"chat_id": chat_id, **payload},
             timeout=10,
         )
         resp.raise_for_status()
-        return True
+        return True, resp.status_code
     except Exception as e:
         # requests errors can embed the URL (and so the bot token) — scrub it.
         print(f"Telegram send failed: {sanitize_error(e)}".replace(token, "<token>"))
-        return False
+        return False, getattr(getattr(e, "response", None), "status_code", None)
+
+
+def _post_telegram(text: str) -> bool:
+    """Plain-text message (alerts). Never raises; returns True on success."""
+    return _telegram_post({"text": text, "disable_web_page_preview": True})[0]
+
+
+def send_report_message(html_text: str, plain_text: str) -> bool:
+    """HTML first; on a 400 (bad markup) resend once as plain text."""
+    ok, status = _telegram_post(
+        {
+            "text": html_text,
+            "parse_mode": "HTML",
+            "link_preview_options": {"is_disabled": True},
+        }
+    )
+    if ok or status != 400:
+        return ok
+    print("Telegram rejected the HTML message (400); resending as plain text")
+    return _telegram_post(
+        {"text": plain_text, "link_preview_options": {"is_disabled": True}}
+    )[0]
 
 
 def send_to_telegram(
-    timestamp: str, report: str, model: str | None = None, is_fallback: bool = False
-) -> None:
+    timestamp: str,
+    report: str,
+    model: str | None = None,
+    is_fallback: bool = False,
+    title_prefix: str = "",
+) -> bool:
     """Send the chosen report to Telegram. Redis is the source of truth."""
-    if _post_telegram(build_telegram_message(timestamp, report, model, is_fallback)):
+    html_text, plain_text = build_telegram_payloads(
+        timestamp, report, model, is_fallback, title_prefix
+    )
+    ok = send_report_message(html_text, plain_text)
+    if ok:
         print("Sent report to Telegram")
+    return ok
 
 
 def send_failure_alert(
@@ -765,7 +946,7 @@ def _print_dry_run(
         model, report, is_fb = picked
         msg = build_telegram_message(timestamp, report, model, is_fb)
         print(f"\nWould send to Telegram ({model}, fallback={is_fb}, "
-              f"{_utf16_len(msg)} UTF-16 units):\n" + msg[:600] + "\n…")
+              f"{visible_len(msg)} visible UTF-16 units, HTML):\n" + msg[:600] + "\n…")
 
 
 def run_pipeline(dry_run: bool = False) -> str:

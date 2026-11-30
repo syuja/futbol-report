@@ -62,7 +62,7 @@ def test_fallback_header_names_the_model():
 
 def test_message_fits_telegram_limit():
     msg = main.build_telegram_message("20260101_000000", "⚽—" * 5000, "m", False)
-    assert main._utf16_len(msg) <= 4096
+    assert main.visible_len(msg) <= 4096
 
 
 # --- alert formatting -------------------------------------------------------

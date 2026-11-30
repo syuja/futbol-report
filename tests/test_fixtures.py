@@ -43,13 +43,13 @@ def test_top_n_ids():
 def test_standings_block_top5_plus_followed_outside():
     text = main.format_standings_block(ROWS)
     pl = text.split("## Serie A")[0]
-    assert "1. Arsenal — 29 pts (13 played) [Your team]" in pl
+    assert "1. Arsenal — 29 pts (13 played) ⭐" in pl
     assert "5. Fulham — 20 pts" in pl
     assert "6. Leeds" not in pl and "7. Chelsea" not in pl  # not followed, outside top 5
     # Liverpool (followed) is 8th -> appended after a separator with its position
-    assert pl.index("...") < pl.index("8. Liverpool — 16 pts (13 played) [Your team]")
+    assert pl.index("...") < pl.index("8. Liverpool — 16 pts (13 played) ⭐")
     sa = text.split("## Serie A")[1]
-    assert "6. Napoli — 20 pts (13 played) [Your team]" in sa  # followed, outside top 5
+    assert "6. Napoli — 20 pts (13 played) ⭐" in sa  # followed, outside top 5
 
 
 def test_standings_block_handles_missing_competition():
@@ -250,3 +250,42 @@ def test_fixture_alert_notes():
 def test_alert_with_only_fixture_note():
     text = main.format_failure_alert({}, 4, ["Fixtures unavailable — x"])
     assert "models failed" not in text and "Fixtures unavailable" in text
+
+
+# --- ordering ----------------------------------------------------------------------
+def test_rows_sorted_chronologically_with_home_team_tiebreak():
+    def mk(utc, home, away, status="TIMED"):
+        return {"competition": {"code": "SA"}, "utcDate": utc, "status": status,
+                "stage": "REGULAR_SEASON", "matchday": 14,
+                "homeTeam": {"id": 110, "shortName": home}, "awayTeam": {"id": 1, "shortName": away},
+                "score": {"fullTime": {"home": 1, "away": 0}}}
+    ms = [
+        mk("2026-12-05T19:00:00Z", "Lazio", "X"),
+        mk("2026-12-05T17:00:00Z", "Zeta", "Y"),    # same kickoff as Alpha: home team breaks the tie
+        mk("2026-12-05T17:00:00Z", "Alpha", "Y"),
+        mk("2026-11-29T17:00:00Z", "Napoli", "Z", status="FINISHED"),  # FT row sorts first
+    ]
+    text, _ = main.format_fixtures_block(ms, {}, *WINDOW)
+    rows = [l for l in text.splitlines() if l.startswith("- ")]
+    assert [r.split(" — ")[0] if " — " in r and "FT" not in r else r for r in rows][0].startswith("- Napoli 1–0 Z")
+    assert "Alpha vs Y" in rows[1] and "Zeta vs Y" in rows[2] and "Lazio vs X" in rows[3]
+
+
+def test_no_serie_a_priority_reordering():
+    # Lazio (lowest priority) kicks off before Roma (highest) -> stays first
+    ms = [
+        {"competition": {"code": "SA"}, "utcDate": "2026-12-05T14:00:00Z", "status": "TIMED",
+         "stage": "REGULAR_SEASON", "matchday": 14, "homeTeam": {"id": 110, "shortName": "Lazio"},
+         "awayTeam": {"id": 1, "shortName": "A"}, "score": {}},
+        {"competition": {"code": "SA"}, "utcDate": "2026-12-05T18:00:00Z", "status": "TIMED",
+         "stage": "REGULAR_SEASON", "matchday": 14, "homeTeam": {"id": 100, "shortName": "Roma"},
+         "awayTeam": {"id": 2, "shortName": "B"}, "score": {}},
+    ]
+    rows = [l for l in main.format_fixtures_block(ms, {}, *WINDOW)[0].splitlines() if l.startswith("- ")]
+    assert "Lazio" in rows[0] and "Roma" in rows[1]
+
+
+def test_standings_star_replaces_tag_text():
+    text = main.format_standings_block(ROWS)
+    assert "[Your team]" not in text and "⭐" in text
+    assert "3. Brighton — 22 pts (13 played)\n" in text + "\n"  # unfollowed: no star
