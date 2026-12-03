@@ -46,8 +46,9 @@ PRIMARY_MODEL = "anthropic/claude-haiku-5.5"
 REQUEST_TIMEOUT_S = 180
 _REASONING_CAP = {"reasoning": {"max_tokens": 2000}}
 MODEL_CONFIG: dict[str, dict] = {
-    # Haiku ignores reasoning.max_tokens (spends ~2-4k regardless), so no cap is set; max_tokens is raised to leave room for the content.
-    "anthropic/claude-haiku-5.5": {"max_tokens": 8000},
+    # Haiku ignores reasoning.max_tokens, so no cap is set.
+    # Dec 1: reasoning exceeded 8k (typical 2.2–4.3k); 16k headroom.
+    "anthropic/claude-haiku-5.5": {"max_tokens": 16000},
     # Providers ignore reasoning.max_tokens for DeepSeek (one spent all 6000 tokens thinking -> empty content), so reasoning is off.
     "deepseek/deepseek-v4.1-flash": {
         "max_tokens": 6000,
@@ -560,6 +561,34 @@ def _collect_stats(response, latency_s: float) -> dict:
     }
 
 
+def _usage_line(
+    model: str, outcome: str, latency_s: float, response=None, error=None
+) -> str:
+    """One log line per model call. Metadata only: never prompts, content or keys."""
+    usage = getattr(response, "usage", None)
+    details = getattr(usage, "completion_tokens_details", None)
+    choices = getattr(response, "choices", None) or []
+    fields = {
+        "model": model,
+        "outcome": outcome,
+        "finish": getattr(choices[0], "finish_reason", None) if choices else None,
+        "prompt": getattr(usage, "prompt_tokens", None),
+        "completion": getattr(usage, "completion_tokens", None),
+        "reasoning": getattr(details, "reasoning_tokens", None),
+        "provider": getattr(response, "provider", None),
+        "gen_id": getattr(response, "id", None),
+        "latency_s": round(latency_s, 1),
+    }
+    if error is not None:
+        # Type and HTTP status only: error messages can echo request details.
+        fields["error"] = type(error).__name__
+        fields["status"] = getattr(error, "status_code", None)
+    return "usage " + " ".join(
+        f"{k}={'n/a' if v is None or v == '' else ' '.join(str(v).split())}"
+        for k, v in fields.items()
+    )
+
+
 def generate_report(
     system_prompt: str, context: str, model: str, stats: dict | None = None
 ) -> str:
@@ -580,22 +609,48 @@ def generate_report(
     )
     config = MODEL_CONFIG.get(model, DEFAULT_MODEL_CONFIG)
     started = time.monotonic()
-    raw = client.chat.completions.with_raw_response.create(
-        model=model,
-        messages=[
-            {"role": "system", "content": system_prompt},
-            {"role": "user", "content": user_message},
-        ],
-        timeout=REQUEST_TIMEOUT_S,
-        **config,
-    )
+
+    def log_usage(outcome: str, response=None, error=None) -> None:
+        elapsed = time.monotonic() - started
+        print(_usage_line(model, outcome, elapsed, response, error))
+
+    try:
+        raw = client.chat.completions.with_raw_response.create(
+            model=model,
+            messages=[
+                {"role": "system", "content": system_prompt},
+                {"role": "user", "content": user_message},
+            ],
+            timeout=REQUEST_TIMEOUT_S,
+            **config,
+        )
+    except Exception as e:
+        log_usage("error", error=e)
+        raise
     try:
         response = raw.parse()
-    except Exception:
+    except Exception as e:
+        log_usage("error", error=e)
         dump_path = _dump_raw_failure(model, raw)
         print(f"Raw response dump written to {dump_path}")
         raise
-    text = extract_content(response)
+    try:
+        text = extract_content(response)
+    except ValueError as e:
+        log_usage("empty", response)
+        choices = getattr(response, "choices", None) or []
+        if choices and getattr(choices[0], "finish_reason", None) == "length":
+            usage = getattr(response, "usage", None)
+            details = getattr(usage, "completion_tokens_details", None)
+            completion = getattr(usage, "completion_tokens", None)
+            reasoning = getattr(details, "reasoning_tokens", None)
+            # Carried in the message so the Telegram alert line shows the counts.
+            raise ValueError(
+                f"{e} (completion={'n/a' if completion is None else completion}, "
+                f"reasoning={'n/a' if reasoning is None else reasoning})"
+            ) from e
+        raise
+    log_usage("ok", response)
     if stats is not None:
         stats.update(_collect_stats(response, time.monotonic() - started))
     return text
